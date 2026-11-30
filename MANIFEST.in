@@ -1,0 +1,18 @@
+include MANIFEST.in
+include requirements.txt
+include *.json
+include *.md
+include *.py
+include *.txt
+recursive-include warehouse_barcode *.css
+recursive-include warehouse_barcode *.csv
+recursive-include warehouse_barcode *.html
+recursive-include warehouse_barcode *.ico
+recursive-include warehouse_barcode *.js
+recursive-include warehouse_barcode *.json
+recursive-include warehouse_barcode *.md
+recursive-include warehouse_barcode *.png
+recursive-include warehouse_barcode *.py
+recursive-include warehouse_barcode *.svg
+recursive-include warehouse_barcode *.txt
+recursive-exclude warehouse_barcode *.pyc
