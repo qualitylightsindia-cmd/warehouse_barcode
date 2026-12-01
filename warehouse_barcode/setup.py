@@ -117,15 +117,14 @@ def setup_workspace():
         })
         ws.insert(ignore_permissions=True)
 
-    # Also ensure a Desktop Icon exists on /desk in Frappe v16
     if frappe.db.exists("DocType", "Desktop Icon") and not frappe.db.exists("Desktop Icon", {"label": "Warehouse Hub"}):
         di = frappe.get_doc({
             "doctype": "Desktop Icon",
             "label": "Warehouse Hub",
             "app": "warehouse_barcode",
             "icon_type": "Link",
-            "link_type": "Workspace",
-            "link_to": "Warehouse Hub",
+            "link_type": "External",
+            "link": "/app/barcode-scanner",
             "icon": "scan",
             "color": "#7c3aed",
             "standard": 0,
