@@ -5,24 +5,23 @@ frappe.pages['barcode-scanner'].on_page_load = function(wrapper) {
         single_column: true
     });
     $(wrapper).find('.page-head').hide();
-    new ColorfulBarcodeApp(page);
+    new AmazonSmartHubApp(page);
 };
 
-class ColorfulBarcodeApp {
+class AmazonSmartHubApp {
     constructor(page) {
         this.page = page;
-        this.tab = 'create_pick';
+        this.pl_tab = 'create_picklist'; // 'create_picklist' | 'active_picklists' | 'completed_picklists'
         this.selected_orders = new Set();
+        this.opened_pl = null; // Currently opened Pick List object for modal/drawer view
         this.pack_state = null;
         this.active_order_idx = 0;
-        this.report_range = 'today';
-        this.report_search = '';
-        this.last_report_data = null;
 
         this.inject_styles();
         this.setup_layout();
-        this.bind_scanner();
-        this.render_create_pick();
+        this.bind_events();
+        this.render_picklist_section();
+        this.render_pack_section();
     }
 
     get_zone_badge(zone) {
@@ -30,105 +29,244 @@ class ColorfulBarcodeApp {
         if (z.includes('A')) return 'background:#e0e7ff; color:#3730a3; border:1px solid #c7d2fe;';
         if (z.includes('B')) return 'background:#fef3c7; color:#92400e; border:1px solid #fde68a;';
         if (z.includes('C')) return 'background:#ccfbf1; color:#115e59; border:1px solid #99f6e4;';
-        return 'background:#fce7f3; color:#9d174d; border:1px solid #fbcfe8;';
+        return 'background:#f1f5f9; color:#334155; border:1px solid #cbd5e1;';
     }
 
     inject_styles() {
-        if ($('#wb-colorful-css').length) return;
+        if ($('#wb-amz-smarthub-css').length) return;
         $('head').append(`
-            <style id="wb-colorful-css">
-                .wb-shell {
-                    background: linear-gradient(135deg, #eef2ff 0%, #fdf2f8 50%, #ecfdf5 100%);
+            <style id="wb-amz-smarthub-css">
+                .amz-shell {
+                    background: #eef2f6;
                     min-height: calc(100vh - 60px);
-                    padding: 18px;
+                    padding: 16px 20px 36px 20px;
                     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
                     color: #0f172a;
                 }
-                .wb-container { max-width: 940px; margin: 0 auto; }
-                .wb-hero {
-                    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
-                    color: #fff; border-radius: 20px; padding: 18px 22px; margin-bottom: 16px;
+                .amz-container { max-width: 1220px; margin: 0 auto; }
+
+                /* SmartHub Top Bar */
+                .amz-topbar {
+                    background: #131921;
+                    color: #fff; border-radius: 12px; padding: 14px 20px; margin-bottom: 16px;
+                    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+                    border-bottom: 3px solid #ff9900;
+                    box-shadow: 0 6px 18px rgba(19, 25, 33, 0.16);
+                }
+                .amz-topbar h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
+                .amz-topbar h2 span { color: #ff9900; }
+                .amz-topbar p { margin: 2px 0 0 0; font-size: 12px; color: #cbd5e1; }
+                .amz-status-pill { background: rgba(16, 185, 129, 0.18); border: 1px solid #10b981; color: #6ee7b7; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+
+                /* Section Cards */
+                .amz-section {
+                    background: #ffffff;
+                    border: 1px solid #d5d9d9;
+                    border-radius: 12px;
+                    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+                    margin-bottom: 20px;
+                    overflow: hidden;
+                }
+
+                /* TOP SECTION: HORIZONTAL PICK LIST MENU BAR */
+                .amz-htab-bar {
+                    background: #232f3e;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    flex-wrap: wrap;
+                    padding: 0 14px;
+                    gap: 8px;
+                }
+                .amz-htabs {
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    overflow-x: auto;
+                }
+                .amz-htab-btn {
+                    background: transparent;
+                    border: none;
+                    border-bottom: 3px solid transparent;
+                    color: #e2e8f0;
+                    padding: 13px 18px;
+                    font-size: 13.5px;
+                    font-weight: 700;
+                    cursor: pointer;
+                    white-space: nowrap;
+                    transition: all 0.15s ease;
+                }
+                .amz-htab-btn:hover { color: #ffffff; background: rgba(255,255,255,0.06); }
+                .amz-htab-btn.active {
+                    color: #ff9900;
+                    border-bottom-color: #ff9900;
+                    background: rgba(255, 153, 0, 0.08);
+                }
+
+                .amz-section-body { padding: 18px 20px; }
+                .amz-header-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+                .amz-title { font-size: 17px; font-weight: 800; margin: 0; color: #0f1111; }
+                .amz-subtitle { font-size: 12.5px; color: #565959; margin: 2px 0 0 0; }
+
+                /* Horizontal Data Tables */
+                .amz-table-wrap { overflow-x: auto; border: 1px solid #d5d9d9; border-radius: 8px; }
+                .amz-table { width: 100%; border-collapse: collapse; text-align: left; }
+                .amz-table th {
+                    background: #f0f2f2; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em;
+                    color: #374151; font-weight: 800; padding: 10px 14px; border-bottom: 1px solid #d5d9d9; white-space: nowrap;
+                }
+                .amz-table td { padding: 11px 14px; font-size: 13.5px; border-bottom: 1px solid #e7e7e7; vertical-align: middle; }
+                .amz-table tr.amz-row:hover { background: #f7fafa; }
+                .amz-table tr.amz-row.selected { background: #fef8e7; }
+                .amz-chk { width: 17px; height: 17px; accent-color: #e47911; cursor: pointer; }
+
+                /* Opened Pick List Detail Panel (Orders + SKUs + Item Names) */
+                .amz-open-panel {
+                    margin-top: 16px;
+                    background: #f7fafa;
+                    border: 2px solid #232f3e;
+                    border-radius: 10px;
+                    padding: 16px;
+                }
+                .amz-open-header {
+                    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+                    padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid #d5d9d9;
+                }
+                .amz-order-box {
+                    background: #ffffff; border: 1px solid #d5d9d9; border-radius: 8px; padding: 12px; margin-bottom: 10px;
+                }
+                .amz-subtable { width: 100%; border-collapse: collapse; margin-top: 8px; }
+                .amz-subtable th { background: #f0f2f2; font-size: 11px; color: #374151; padding: 7px 10px; border-bottom: 1px solid #d5d9d9; }
+                .amz-subtable td { padding: 8px 10px; font-size: 12.5px; border-bottom: 1px solid #eeeeee; }
+
+                /* SmartHub Buttons */
+                .amz-btn-orange { background: linear-gradient(to bottom, #f7dfa5, #f0c14b); border: 1px solid #a88734; color: #111; border-radius: 8px; padding: 8px 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
+                .amz-btn-orange:hover { background: linear-gradient(to bottom, #f5d78e, #eeb933); }
+                .amz-btn-pack { background: #067d62; border: 1px solid #05634d; color: #fff; border-radius: 8px; padding: 7px 14px; font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+                .amz-btn-pack:hover { background: #056851; }
+                .amz-btn-secondary { background: #ffffff; border: 1px solid #d5d9d9; color: #0f1111; border-radius: 8px; padding: 7px 12px; font-weight: 600; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+                .amz-btn-secondary:hover { background: #f7fafa; }
+                .amz-btn-secondary.active-open { background: #232f3e; color: #ff9900; border-color: #232f3e; }
+                .amz-btn-blue { background: #1d4ed8; border: 1px solid #1e40af; color: #fff; border-radius: 8px; padding: 9px 14px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+
+                .amz-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+                .amz-badge-amber { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+                .amz-badge-green { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+                .amz-badge-blue { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+
+                /* BOTTOM SECTION: DEDICATED PACK STATION */
+                .amz-pack-header {
+                    background: #131921; color: #fff; padding: 12px 18px;
+                    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+                    border-bottom: 3px solid #067d62;
+                }
+                .amz-pack-header h3 { margin: 0; font-size: 16px; font-weight: 800; }
+                .amz-scanner-bar {
+                    background: #f7fafa; border: 2px solid #94a3b8; border-radius: 10px;
+                    padding: 9px 14px; display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+                }
+                .amz-scanner-bar:focus-within { border-color: #ff9900; box-shadow: 0 0 0 3px rgba(255, 153, 0, 0.22); }
+                .amz-scanner-bar.flash-ok { border-color: #10b981 !important; background: #ecfdf5 !important; }
+                .amz-scanner-bar.flash-err { border-color: #f43f5e !important; background: #fff1f2 !important; }
+                .amz-input { border: none !important; outline: none !important; box-shadow: none !important; font-size: 15px; font-weight: 700; width: 100%; background: transparent; color: #0f1111; }
+
+                /* Vertical Split Layout inside Pack Section */
+                .amz-pack-grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
+                @media (max-width: 820px) { .amz-pack-grid { grid-template-columns: 1fr; } }
+                .amz-pack-col { background: #f8fafc; border: 1px solid #d5d9d9; border-radius: 10px; padding: 14px; }
+
+                .amz-order-pill {
+                    width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px;
+                    border: 1.5px solid #cbd5e1; background: #fff; margin-bottom: 8px; cursor: pointer;
                     display: flex; justify-content: space-between; align-items: center;
-                    box-shadow: 0 10px 25px rgba(79, 70, 229, 0.28);
                 }
-                .wb-hero h2 { margin: 0; font-size: 20px; font-weight: 800; }
-                .wb-hero p { margin: 2px 0 0 0; font-size: 12px; opacity: 0.9; }
-                .wb-live-pill { background: rgba(255,255,255,0.2); padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-                .wb-nav {
-                    display: grid; grid-template-columns: 1fr 1fr 1fr;
-                    background: rgba(255, 255, 255, 0.85); padding: 6px; border-radius: 16px;
-                    margin-bottom: 16px; gap: 8px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+                .amz-order-pill.active { border-color: #131921; background: #fffbeb; }
+                .amz-order-pill.packed { border-color: #067d62; background: #ecfdf5; }
+
+                .amz-progress-wrap { height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 10px 0 14px 0; }
+                .amz-progress-fill { height: 100%; background: linear-gradient(90deg, #ff9900, #067d62); transition: width 0.3s ease; }
+
+                .amz-sku-card {
+                    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                    padding: 12px 14px; border-radius: 8px; border: 1.5px solid #cbd5e1;
+                    margin-bottom: 8px; background: #fff;
                 }
-                .wb-nav-btn {
-                    border: none; background: transparent; padding: 12px 10px; border-radius: 12px;
-                    font-weight: 700; font-size: 13px; color: #475569; transition: all 0.2s ease; cursor: pointer;
-                }
-                .wb-nav-btn.active[data-tab="create_pick"] { background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff; }
-                .wb-nav-btn.active[data-tab="pack_station"] { background: linear-gradient(135deg, #9333ea, #e11d48); color: #fff; }
-                .wb-nav-btn.active[data-tab="reports"] { background: linear-gradient(135deg, #059669, #0d9488); color: #fff; }
-                .wb-scanner-box {
-                    background: #ffffff; border: 2.5px solid #c7d2fe; border-radius: 18px;
-                    padding: 10px 14px; display: flex; align-items: center; gap: 12px;
-                    box-shadow: 0 8px 20px rgba(79, 70, 229, 0.08); margin-bottom: 18px; transition: all 0.2s;
-                }
-                .wb-scanner-box.flash-ok { border-color: #10b981 !important; background: #ecfdf5 !important; }
-                .wb-scanner-box.flash-err { border-color: #f43f5e !important; background: #fff1f2 !important; }
-                .wb-pulse-dot {
-                    width: 12px; height: 12px; border-radius: 50%; background: #10b981;
-                    animation: wbPulse 1.6s infinite; flex-shrink: 0;
-                }
-                @keyframes wbPulse {
-                    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-                    70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
-                    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-                }
-                .wb-input { border: none !important; outline: none !important; box-shadow: none !important; font-size: 16px; font-weight: 600; width: 100%; background: transparent; color: #0f172a; }
-                .wb-cam-btn { background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; border: none; border-radius: 12px; padding: 10px 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
-                .wb-card { background: rgba(255, 255, 255, 0.95); border-radius: 20px; border: 1px solid #fff; padding: 20px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
-                .wb-header-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-                .wb-title { font-size: 18px; font-weight: 800; margin: 0; color: #1e1b4b; }
-                .wb-subtitle { font-size: 13px; color: #64748b; margin: 2px 0 0 0; }
-                .wb-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
-                .wb-kpi { border-radius: 18px; padding: 16px; color: #fff; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12); }
-                .wb-kpi-num { font-size: 28px; font-weight: 900; line-height: 1.1; }
-                .wb-kpi-lbl { font-size: 12px; font-weight: 700; opacity: 0.9; margin-top: 4px; text-transform: uppercase; }
-                .wb-order-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border: 2px solid #e2e8f0; border-left: 6px solid #6366f1; border-radius: 14px; margin-bottom: 10px; cursor: pointer; background: #fff; }
-                .wb-order-item.selected { border-color: #4f46e5; border-left-color: #ec4899; background: linear-gradient(90deg, #eef2ff 0%, #fdf2f8 100%); }
-                .wb-chk { width: 20px; height: 20px; accent-color: #4f46e5; margin-right: 14px; }
-                .wb-btn-wave { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; border-radius: 12px; padding: 12px 20px; font-weight: 700; cursor: pointer; }
-                .wb-btn-invoice { background: linear-gradient(135deg, #2563eb, #7c3aed); color: #fff; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
-                .wb-btn-label { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
-                .wb-btn-ghost { background: #eef2ff; color: #4338ca; border: none; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 12px; cursor: pointer; }
-                .wb-btn-ghost.active-filter { background: #4f46e5; color: #fff; }
-                .wb-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-                .wb-pill { padding: 8px 15px; border-radius: 999px; font-size: 13px; font-weight: 700; border: 2px solid #e2e8f0; background: #fff; color: #475569; cursor: pointer; }
-                .wb-pill.active { border-color: #7c3aed; background: linear-gradient(135deg, #7c3aed, #db2777); color: #fff; }
-                .wb-pill.packed { border-color: #10b981; background: #d1fae5; color: #065f46; }
-                .wb-pill.active.packed { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
-                .wb-progress-wrap { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 16px; }
-                .wb-progress-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #ec4899, #6366f1, #10b981); transition: width 0.35s ease; }
-                .wb-sku-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: 14px; border: 2px solid #e2e8f0; margin-bottom: 10px; background: #fff; }
-                .wb-sku-row.verified { border-color: #10b981; background: linear-gradient(90deg, #ecfdf5, #d1fae5); }
-                .wb-zone-tag { display: inline-block; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 999px; margin-top: 5px; }
-                .wb-qty-pill { font-size: 15px; font-weight: 800; padding: 7px 15px; border-radius: 999px; background: #fde68a; color: #92400e; }
-                .wb-sku-row.verified .wb-qty-pill { background: #10b981; color: #fff; }
-                .wb-celebrate { background: linear-gradient(135deg, #059669, #10b981, #0d9488); color: #fff; border-radius: 20px; padding: 20px; text-align: center; margin-bottom: 16px; }
-                .wb-tracking-box { background: linear-gradient(135deg, #f8fafc, #eef2ff); border: 2px dashed #6366f1; border-radius: 16px; padding: 16px; margin-top: 14px; }
-                .wb-rep-table { width: 100%; border-collapse: separate; border-spacing: 0 8px; }
-                .wb-rep-table th { font-size: 11px; text-transform: uppercase; color: #64748b; padding: 4px 12px; text-align: left; }
-                .wb-rep-table td { background: #f8fafc; padding: 12px; font-size: 13px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
-                .wb-rep-table td:first-child { border-left: 1px solid #e2e8f0; border-radius: 12px 0 0 12px; }
-                .wb-rep-table td:last-child { border-right: 1px solid #e2e8f0; border-radius: 0 12px 12px 0; }
+                .amz-sku-card.verified { border-color: #067d62; background: #ecfdf5; }
+                .amz-qty-pill { font-size: 14px; font-weight: 800; padding: 6px 12px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
+                .amz-sku-card.verified .amz-qty-pill { background: #067d62; color: #fff; }
+                .amz-tracking-box { background: #fff; border: 2px dashed #232f3e; border-radius: 8px; padding: 12px; margin-top: 12px; }
+                .amz-celebrate { background: #067d62; color: #fff; border-radius: 8px; padding: 12px 16px; text-align: center; margin-bottom: 14px; }
             </style>
         `);
     }
 
+    setup_layout() {
+        this.page.main.html(`
+            <div class="amz-shell">
+                <div class="amz-container">
+                    <!-- TOP HEADER -->
+                    <div class="amz-topbar">
+                        <div>
+                            <h2>⚡ Warehouse <span>SmartHub</span></h2>
+                            <p>Pick List Management (Top) • Direct Scan-to-Pack Station (Below)</p>
+                        </div>
+                        <div class="amz-status-pill">🟢 SCANNER READY</div>
+                    </div>
+
+                    <!-- TOP SECTION: HORIZONTAL PICK LIST MENU -->
+                    <div class="amz-section">
+                        <div class="amz-htab-bar">
+                            <div class="amz-htabs">
+                                <button class="amz-htab-btn active" data-pltab="create_picklist">📦 Create Pick List</button>
+                                <button class="amz-htab-btn" data-pltab="active_picklists">📋 Active Pick Lists</button>
+                                <button class="amz-htab-btn" data-pltab="completed_picklists">✅ Completed Pick Lists</button>
+                            </div>
+                            <span style="color:#94a3b8; font-size:12px; font-weight:600;">Pick List Operations</span>
+                        </div>
+                        <div class="amz-section-body" id="picklist-workspace"></div>
+                    </div>
+
+                    <!-- BOTTOM SECTION: PACK STATION (SCAN / ENTER PICK LIST ID OR CLICK PACK NOW ABOVE) -->
+                    <div class="amz-section" id="pack-section-anchor">
+                        <div class="amz-pack-header">
+                            <h3>🏷️ Pack Station — Scan or Enter Pick List ID</h3>
+                            <span style="font-size:12px; color:#cbd5e1;">Click <strong>Pack Now →</strong> in Active Pick Lists above or scan PL barcode below</span>
+                        </div>
+                        <div class="amz-section-body" id="pack-workspace"></div>
+                    </div>
+                </div>
+            </div>
+        `);
+
+        this.page.main.find('.amz-htab-btn').on('click', (e) => {
+            this.pl_tab = $(e.currentTarget).data('pltab');
+            this.opened_pl = null;
+            this.page.main.find('.amz-htab-btn').removeClass('active');
+            $(e.currentTarget).addClass('active');
+            this.render_picklist_section();
+        });
+    }
+
+    bind_events() {
+        $(document).on('keypress', '#scanner-input', (e) => {
+            if (e.which === 13) {
+                e.preventDefault();
+                const input = $(e.currentTarget);
+                const val = input.val().trim();
+                input.val('');
+                if (val) this.on_barcode(val);
+            }
+        });
+    }
+
     feedback(ok = true) {
         const box = this.page.main.find('#scanner-box');
-        box.removeClass('flash-ok flash-err');
-        void box[0].offsetWidth;
-        box.addClass(ok ? 'flash-ok' : 'flash-err');
-        setTimeout(() => box.removeClass('flash-ok flash-err'), 500);
+        if (box.length) {
+            box.removeClass('flash-ok flash-err');
+            void box[0].offsetWidth;
+            box.addClass(ok ? 'flash-ok' : 'flash-err');
+            setTimeout(() => box.removeClass('flash-ok flash-err'), 500);
+        }
         try {
             const ctx = new (window.AudioContext || window.webkitAudioContext)();
             const osc = ctx.createOscillator();
@@ -140,72 +278,19 @@ class ColorfulBarcodeApp {
         } catch (e) {}
     }
 
-    setup_layout() {
-        this.page.main.html(`
-            <div class="wb-shell">
-                <div class="wb-container">
-                    <div class="wb-hero">
-                        <div>
-                            <h2>⚡ Warehouse Hub</h2>
-                            <p>Pick • Scan-to-Verify • In-House & Counter Dispatch • Reports</p>
-                        </div>
-                        <div class="wb-live-pill">🟢 SCANNER ONLINE</div>
-                    </div>
-
-                    <div class="wb-nav">
-                        <button class="wb-nav-btn active" data-tab="create_pick">📦 1. Pick Queue</button>
-                        <button class="wb-nav-btn" data-tab="pack_station">🏷️ 2. Pack & Handover</button>
-                        <button class="wb-nav-btn" data-tab="reports">📊 3. Reports</button>
-                    </div>
-
-                    <div class="wb-scanner-box" id="scanner-box">
-                        <div class="wb-pulse-dot"></div>
-                        <input type="text" id="scanner-input" class="wb-input"
-                            placeholder="Scan Pick List (PL-...) or Item Barcode..." autofocus />
-                        <button class="wb-cam-btn" id="btn-cam">📷 Scan</button>
-                    </div>
-
-                    <div id="workspace"></div>
-                </div>
-            </div>
-        `);
-
-        this.page.main.find('.wb-nav-btn').on('click', (e) => {
-            this.page.main.find('.wb-nav-btn').removeClass('active');
-            $(e.currentTarget).addClass('active');
-            this.tab = $(e.currentTarget).data('tab');
-            if (this.tab === 'create_pick') this.render_create_pick();
-            else if (this.tab === 'pack_station') this.render_pack_station();
-            else this.render_reports();
-        });
-
-        this.page.main.find('#btn-cam').on('click', () => {
-            new frappe.ui.Scanner({
-                dialog: true, multiple: true,
-                on_scan: (d) => { if (d && d.decodedText) this.on_barcode(d.decodedText); }
-            });
-        });
+    /* =========================================================================
+       TOP SECTION RENDERER (CREATE / ACTIVE / COMPLETED PICK LISTS)
+       ========================================================================= */
+    render_picklist_section() {
+        if (this.pl_tab === 'create_picklist') this.render_create_picklist();
+        else if (this.pl_tab === 'active_picklists') this.render_picklist_table('active');
+        else this.render_picklist_table('completed');
     }
 
-    bind_scanner() {
-        const input = this.page.main.find('#scanner-input');
-        input.on('keypress', (e) => {
-            if (e.which === 13) {
-                e.preventDefault();
-                const val = input.val().trim();
-                input.val('');
-                if (val) this.on_barcode(val);
-            }
-        });
-        $(document).on('click', (e) => {
-            if (!$(e.target).is('input, select, button, a, label')) input.focus();
-        });
-    }
-
-    render_create_pick() {
-        const ws = this.page.main.find('#workspace');
+    render_create_picklist() {
+        const ws = this.page.main.find('#picklist-workspace');
         this.selected_orders.clear();
-        ws.html(`<div class="wb-card text-center text-muted py-5">Loading ready orders...</div>`);
+        ws.html(`<div class="text-center text-muted py-4">Loading Ready to Deliver orders...</div>`);
 
         frappe.call({
             method: 'warehouse_barcode.warehouse_barcode.api.get_ready_orders',
@@ -213,49 +298,64 @@ class ColorfulBarcodeApp {
                 const orders = r.message || [];
                 if (!orders.length) {
                     ws.html(`
-                        <div class="wb-card text-center py-5">
-                            <div style="font-size:42px; margin-bottom:8px;">🌈</div>
-                            <h4 class="wb-title">All Orders Dispatched!</h4>
-                            <p class="wb-subtitle">No Sales Orders waiting in "Ready to Deliver".</p>
+                        <div class="text-center py-4">
+                            <h4 class="amz-title">No Orders Waiting to Pick</h4>
+                            <p class="amz-subtitle">All Ready to Deliver Sales Orders have been assigned to Pick Lists.</p>
+                            <button class="amz-btn-secondary" style="margin-top:10px;" id="btn-jump-active">View Active Pick Lists →</button>
                         </div>
                     `);
+                    ws.find('#btn-jump-active').on('click', () => {
+                        this.page.main.find('.amz-htab-btn[data-pltab="active_picklists"]').click();
+                    });
                     return;
                 }
 
-                let cards = orders.map(o => `
-                    <div class="wb-order-item" data-so="${o.name}">
-                        <div style="display:flex; align-items:center;">
-                            <input type="checkbox" class="wb-chk so-chk" value="${o.name}">
-                            <div>
-                                <div style="font-weight:800; font-size:15px; color:#1e1b4b;">${o.name}</div>
-                                <div style="font-size:13px; color:#64748b;">${o.customer_name} • <span style="color:#4f46e5; font-weight:700;">${o.total_qty} pcs</span></div>
-                            </div>
-                        </div>
-                        <button class="wb-btn-ghost single-pick-btn" data-so="${o.name}">Single Pick →</button>
-                    </div>
+                let rows = orders.map(o => `
+                    <tr class="amz-row" data-so="${o.name}">
+                        <td style="width:36px;"><input type="checkbox" class="amz-chk so-chk" value="${o.name}"></td>
+                        <td><strong>${o.name}</strong></td>
+                        <td>${o.customer_name}</td>
+                        <td>${o.transaction_date}</td>
+                        <td><span class="amz-badge amz-badge-blue">${parseInt(o.total_qty)} pcs</span></td>
+                        <td style="text-align:right;">
+                            <button class="amz-btn-secondary single-pick-btn" data-so="${o.name}">Create Pick List →</button>
+                        </td>
+                    </tr>
                 `).join('');
 
                 ws.html(`
-                    <div class="wb-card">
-                        <div class="wb-header-row">
-                            <div>
-                                <h3 class="wb-title">Ready to Deliver (${orders.length})</h3>
-                                <p class="wb-subtitle">Combine orders into one Zone-sorted Pick List</p>
-                            </div>
-                            <button class="wb-btn-wave" id="btn-wave-pick">
-                                ⚡ Create Combined Pick (<span id="sel-count">0</span>)
+                    <div class="amz-header-row">
+                        <div>
+                            <h3 class="amz-title">Create Pick List (${orders.length} Orders Ready)</h3>
+                            <p class="amz-subtitle">Select one or more Sales Orders and click <strong>Create Pick List</strong></p>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button class="amz-btn-secondary" id="btn-select-all">✓ Select All</button>
+                            <button class="amz-btn-orange" id="btn-wave-pick">
+                                ⚡ Create Pick List (<span id="sel-count">0</span>)
                             </button>
                         </div>
-                        <div style="margin-bottom:12px;">
-                            <button class="wb-btn-ghost" id="btn-select-all">✓ Select All Orders</button>
-                        </div>
-                        ${cards}
+                    </div>
+                    <div class="amz-table-wrap">
+                        <table class="amz-table">
+                            <thead>
+                                <tr>
+                                    <th></th>
+                                    <th>Order ID</th>
+                                    <th>Customer</th>
+                                    <th>Order Date</th>
+                                    <th>Total Qty</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rows}</tbody>
+                        </table>
                     </div>
                 `);
 
                 const updateCount = () => ws.find('#sel-count').text(this.selected_orders.size);
 
-                ws.find('.wb-order-item').on('click', (e) => {
+                ws.find('tr.amz-row').on('click', (e) => {
                     if ($(e.target).is('button, input')) return;
                     const chk = $(e.currentTarget).find('.so-chk');
                     chk.prop('checked', !chk.prop('checked')).trigger('change');
@@ -263,13 +363,13 @@ class ColorfulBarcodeApp {
 
                 ws.find('.so-chk').on('change', (e) => {
                     const so = $(e.currentTarget).val();
-                    const card = $(e.currentTarget).closest('.wb-order-item');
+                    const tr = $(e.currentTarget).closest('tr');
                     if ($(e.currentTarget).is(':checked')) {
                         this.selected_orders.add(so);
-                        card.addClass('selected');
+                        tr.addClass('selected');
                     } else {
                         this.selected_orders.delete(so);
-                        card.removeClass('selected');
+                        tr.removeClass('selected');
                     }
                     updateCount();
                 });
@@ -281,7 +381,7 @@ class ColorfulBarcodeApp {
 
                 ws.find('.single-pick-btn').on('click', (e) => {
                     e.stopPropagation();
-                    this.generate_and_print_pick([$(e.currentTarget).data('so')]);
+                    this.create_pick_list_action([$(e.currentTarget).data('so')]);
                 });
 
                 ws.find('#btn-wave-pick').on('click', () => {
@@ -289,36 +389,236 @@ class ColorfulBarcodeApp {
                         frappe.show_alert({ message: 'Select at least one order first', indicator: 'orange' });
                         return;
                     }
-                    this.generate_and_print_pick(Array.from(this.selected_orders));
+                    this.create_pick_list_action(Array.from(this.selected_orders));
                 });
             }
         });
     }
 
-    generate_and_print_pick(so_list) {
+    create_pick_list_action(so_list) {
         frappe.call({
             method: 'warehouse_barcode.warehouse_barcode.api.create_wave_pick_list',
             args: { sales_orders_json: JSON.stringify(so_list) },
             callback: (r) => {
                 const pl_name = r.message;
                 this.feedback(true);
-                frappe.show_alert({ message: `Created ${pl_name}`, indicator: 'green' });
+                frappe.show_alert({ message: `Pick List ${pl_name} created!`, indicator: 'green' });
                 window.open(`/printview?doctype=Pick%20List&name=${encodeURIComponent(pl_name)}&trigger_print=1&format=Wave%20Pick%20List`, '_blank');
-                this.render_create_pick();
+                this.page.main.find('.amz-htab-btn[data-pltab="active_picklists"]').click();
             }
         });
     }
 
-    render_pack_station() {
-        const ws = this.page.main.find('#workspace');
+    render_picklist_table(status, search = '') {
+        const ws = this.page.main.find('#picklist-workspace');
+        const is_active = status === 'active';
+        ws.html(`<div class="text-center text-muted py-4">Loading ${is_active ? 'Active' : 'Completed'} Pick Lists...</div>`);
+
+        frappe.call({
+            method: 'warehouse_barcode.warehouse_barcode.api.get_pick_lists_by_status',
+            args: { status, search },
+            callback: (r) => {
+                const lists = r.message || [];
+
+                let rows = lists.map(pl => {
+                    const is_opened = this.opened_pl && this.opened_pl.name === pl.name;
+                    return `
+                        <tr class="amz-row ${is_opened ? 'selected' : ''}">
+                            <td><strong style="color:#0f1111;">${pl.name}</strong></td>
+                            <td>
+                                <strong>${pl.orders_count} Order(s)</strong><br>
+                                <small style="color:#565959;">${pl.orders.map(o => o.sales_order).join(', ')}</small>
+                            </td>
+                            <td><span class="amz-badge amz-badge-blue">${pl.total_qty} pcs</span></td>
+                            <td>
+                                <span class="amz-badge ${pl.packed_count === pl.orders_count ? 'amz-badge-green' : 'amz-badge-amber'}">
+                                    ${pl.packed_count} / ${pl.orders_count} Packed
+                                </span>
+                            </td>
+                            <td>
+                                <div style="font-size:12.5px;">${is_active ? pl.creation : pl.completed_on}</div>
+                                <small style="color:#565959;">by ${pl.created_by}</small>
+                            </td>
+                            <td style="text-align:right; white-space:nowrap;">
+                                <button class="amz-btn-secondary open-pl-btn ${is_opened ? 'active-open' : ''}" data-pl="${pl.name}">
+                                    ${is_opened ? '📂 Opened' : '📂 Open'}
+                                </button>
+                                <button class="amz-btn-secondary print-pl-btn" data-pl="${pl.name}">
+                                    🖨️ Print
+                                </button>
+                                ${is_active ? `
+                                    <button class="amz-btn-pack pack-direct-btn" data-pl="${pl.name}">
+                                        📦 Pack Now ↓
+                                    </button>
+                                ` : ''}
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                // Build Opened Pick List Panel (Shows Orders, SKUs, Item Names & Qty)
+                let open_panel_html = '';
+                if (this.opened_pl) {
+                    const pl = this.opened_pl;
+                    let orders_cards = pl.orders.map(ord => {
+                        let sku_rows = ord.items.map(it => `
+                            <tr>
+                                <td><span class="amz-badge" style="${this.get_zone_badge(it.zone)}">${it.zone}</span></td>
+                                <td><strong>${it.item_code}</strong></td>
+                                <td>${it.item_name}</td>
+                                <td>${it.warehouse}</td>
+                                <td><strong>${it.qty} pcs</strong></td>
+                            </tr>
+                        `).join('');
+
+                        return `
+                            <div class="amz-order-box">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                                    <div>
+                                        <strong style="font-size:14px;">Order: ${ord.sales_order}</strong>
+                                        <span style="color:#565959; font-size:13px;"> • Customer: ${ord.customer_name}</span>
+                                    </div>
+                                    <div>
+                                        ${ord.packed
+                                            ? `<span class="amz-badge amz-badge-green">✅ Packed • Tracking: ${ord.tracking_id}</span>`
+                                            : `<span class="amz-badge amz-badge-amber">⏳ Pending Pack</span>`
+                                        }
+                                    </div>
+                                </div>
+                                <table class="amz-subtable">
+                                    <thead>
+                                        <tr>
+                                            <th>Zone</th>
+                                            <th>SKU / Item Code</th>
+                                            <th>Item Name</th>
+                                            <th>Warehouse</th>
+                                            <th>Qty</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${sku_rows}</tbody>
+                                </table>
+                            </div>
+                        `;
+                    }).join('');
+
+                    open_panel_html = `
+                        <div class="amz-open-panel">
+                            <div class="amz-open-header">
+                                <div>
+                                    <h4 class="amz-title">📂 Pick List Details: ${pl.name}</h4>
+                                    <p class="amz-subtitle">${pl.orders_count} Orders • ${pl.total_qty} Total Units</p>
+                                </div>
+                                <div style="display:flex; gap:8px; align-items:center;">
+                                    <button class="amz-btn-secondary print-pl-btn" data-pl="${pl.name}">🖨️ Print Pick List</button>
+                                    ${is_active ? `<button class="amz-btn-pack pack-direct-btn" data-pl="${pl.name}">📦 Pack Now ↓</button>` : ''}
+                                    <button class="amz-btn-secondary" id="btn-close-open-panel">✕ Close</button>
+                                </div>
+                            </div>
+                            ${orders_cards}
+                        </div>
+                    `;
+                }
+
+                ws.html(`
+                    <div class="amz-header-row">
+                        <div>
+                            <h3 class="amz-title">${is_active ? 'Active Pick Lists' : 'Completed Pick Lists'} (${lists.length})</h3>
+                            <p class="amz-subtitle">
+                                ${is_active
+                                    ? 'Click <strong>Open</strong> to view Orders & SKUs, <strong>Print</strong> for warehouse sheet, or <strong>Pack Now ↓</strong> to load into the Pack Station below'
+                                    : 'Click <strong>Open</strong> to inspect Orders, SKUs & Item Names, or <strong>Print</strong>'}
+                            </p>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <input type="text" id="pl-search-input" class="form-control" style="width:200px; border-radius:8px;"
+                                placeholder="Search Pick List ID..." value="${search}">
+                            <button class="amz-btn-secondary" id="btn-refresh-pl">↻ Refresh</button>
+                        </div>
+                    </div>
+
+                    <div class="amz-table-wrap">
+                        <table class="amz-table">
+                            <thead>
+                                <tr>
+                                    <th>Pick List ID</th>
+                                    <th>Orders</th>
+                                    <th>Total Qty</th>
+                                    <th>Status</th>
+                                    <th>${is_active ? 'Created' : 'Completed'}</th>
+                                    <th style="text-align:right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${rows || `<tr><td colspan="6" class="text-center text-muted py-4">No ${is_active ? 'active' : 'completed'} pick lists found.</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    ${open_panel_html}
+                `);
+
+                ws.find('#btn-refresh-pl').on('click', () => this.render_picklist_table(status, search));
+
+                ws.find('#pl-search-input').on('keypress', (e) => {
+                    if (e.which === 13) {
+                        this.opened_pl = null;
+                        this.render_picklist_table(status, $(e.currentTarget).val().trim());
+                    }
+                });
+
+                ws.find('.open-pl-btn').on('click', (e) => {
+                    const pl_name = $(e.currentTarget).data('pl');
+                    if (this.opened_pl && this.opened_pl.name === pl_name) {
+                        this.opened_pl = null;
+                    } else {
+                        this.opened_pl = lists.find(x => x.name === pl_name) || null;
+                    }
+                    this.render_picklist_table(status, search);
+                });
+
+                ws.find('#btn-close-open-panel').on('click', () => {
+                    this.opened_pl = null;
+                    this.render_picklist_table(status, search);
+                });
+
+                ws.find('.print-pl-btn').on('click', (e) => {
+                    const pl = $(e.currentTarget).data('pl');
+                    window.open(`/printview?doctype=Pick%20List&name=${encodeURIComponent(pl)}&trigger_print=1&format=Wave%20Pick%20List`, '_blank');
+                });
+
+                ws.find('.pack-direct-btn').on('click', (e) => {
+                    const pl = $(e.currentTarget).data('pl');
+                    this.feedback(true);
+                    this.load_pick_list_for_packing(pl, true);
+                });
+            }
+        });
+    }
+
+    /* =========================================================================
+       BOTTOM SECTION RENDERER: PACK STATION (SCAN / ENTER PICK LIST ID)
+       ========================================================================= */
+    render_pack_section() {
+        const ws = this.page.main.find('#pack-workspace');
+
+        const scanner_bar = `
+            <div class="amz-scanner-bar" id="scanner-box">
+                <span style="font-size:18px;">🔫</span>
+                <input type="text" id="scanner-input" class="amz-input"
+                    placeholder="${this.pack_state ? 'Scan Item Barcode (or scan/enter another Pick List ID)...' : 'Scan or enter Pick List ID (e.g. PL-00001) and press Enter...'}" />
+                <button class="amz-btn-orange" id="btn-submit-scan">Enter / Load</button>
+                <button class="amz-btn-secondary" id="btn-cam">📷 Camera</button>
+            </div>
+        `;
+
         if (!this.pack_state) {
             ws.html(`
-                <div class="wb-card text-center py-5">
-                    <div style="font-size:48px; margin-bottom:10px;">🎯</div>
-                    <h3 class="wb-title">Scan Pick List Barcode</h3>
-                    <p class="wb-subtitle">Scan the <strong>PL-YY-MM-DD-0001</strong> barcode on your Pick List to start verifying.</p>
+                ${scanner_bar}
+                <div class="text-center py-3" style="color:#565959; font-size:13.5px;">
+                    Enter or scan a <strong>Pick List ID</strong> above, or click <strong>📦 Pack Now ↓</strong> on any row in <strong>Active Pick Lists</strong>.
                 </div>
             `);
+            this.bind_pack_bar_events(ws);
             return;
         }
 
@@ -330,93 +630,124 @@ class ColorfulBarcodeApp {
         const pct = total_req ? Math.round((total_scan / total_req) * 100) : 0;
 
         let celebration = st.all_packed ? `
-            <div class="wb-celebrate">
-                <div style="font-size:28px; font-weight:800; margin-bottom:4px;">🎉 ALL ORDERS PACKED!</div>
-                <div style="font-size:14px;">Assign Delivery Man or Counter Handover & Print Labels below.</div>
+            <div class="amz-celebrate">
+                <div style="font-size:18px; font-weight:800;">🎉 ALL ORDERS IN ${st.pick_list} PACKED!</div>
+                <div style="font-size:12.5px; opacity:0.95;">Assign Delivery Mode / Driver and print 4×6 Dispatch Labels & Sales Invoices.</div>
             </div>
         ` : '';
 
-        let pills = st.orders.map((o, idx) => `
-            <button class="wb-pill ${idx === this.active_order_idx ? 'active' : ''} ${o.packed ? 'packed' : ''}" data-idx="${idx}">
-                ${o.packed ? '✅' : '⏳'} ${o.sales_order}
+        let order_pills = st.orders.map((o, idx) => `
+            <button class="amz-order-pill ${idx === this.active_order_idx ? 'active' : ''} ${o.packed ? 'packed' : ''}" data-idx="${idx}">
+                <div>
+                    <div style="font-weight:800; font-size:13px;">${o.sales_order}</div>
+                    <div style="font-size:11.5px; color:#565959;">${o.customer_name}</div>
+                </div>
+                <span class="amz-badge ${o.packed ? 'amz-badge-green' : 'amz-badge-amber'}">
+                    ${o.packed ? '✅ Packed' : '⏳ Pending'}
+                </span>
             </button>
         `).join('');
+
+        let handover_box = current_order.packed ? `
+            <div class="amz-tracking-box">
+                <div style="font-size:11px; font-weight:800; color:#565959;">TRACKING ID</div>
+                <div style="font-size:18px; font-weight:900; color:#0f1111; margin-bottom:2px;">${current_order.tracking_id}</div>
+                <div style="font-size:12px; color:#067d62; font-weight:700; margin-bottom:10px;">
+                    ${current_order.delivery_mode}: ${current_order.delivery_man || 'Unassigned'}
+                </div>
+
+                <label style="font-size:11.5px; font-weight:700;">Delivery Mode</label>
+                <select id="sel-del-mode" class="form-control" style="border-radius:8px; font-weight:600; margin-bottom:8px;">
+                    <option value="In-House Delivery" ${current_order.delivery_mode === 'In-House Delivery' ? 'selected' : ''}>🚚 In-House Delivery</option>
+                    <option value="Direct Customer Handover" ${current_order.delivery_mode === 'Direct Customer Handover' ? 'selected' : ''}>🤝 Direct Customer Handover</option>
+                </select>
+
+                <label style="font-size:11.5px; font-weight:700;">Delivery Man / Driver</label>
+                <input type="text" id="inp-del-man" class="form-control" style="border-radius:8px; margin-bottom:10px;"
+                    placeholder="Enter Driver Name..." value="${current_order.delivery_man === 'Counter Handover' ? '' : (current_order.delivery_man || '')}">
+
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    <button class="amz-btn-orange" id="btn-save-handover" data-dn="${current_order.delivery_note}">
+                        🏷️ Assign & Print 4×6 Label
+                    </button>
+                    <button class="amz-btn-blue" id="btn-print-invoice" data-dn="${current_order.delivery_note}">
+                        🧾 Print Sales Invoice
+                    </button>
+                </div>
+            </div>
+        ` : `
+            <div style="background:#fef8e7; border:1px solid #f0c14b; border-radius:8px; padding:10px; font-size:12px; color:#7c4a03; font-weight:600; margin-top:10px;">
+                🔒 Scan every item barcode on the right to generate Tracking ID & unlock label printing.
+            </div>
+        `;
 
         let sku_cards = current_order.items.map(it => {
             const done = it.scanned_qty >= it.required_qty;
             return `
-                <div class="wb-sku-row ${done ? 'verified' : ''}">
+                <div class="amz-sku-card ${done ? 'verified' : ''}">
                     <div>
-                        <div style="font-weight:800; font-size:15px; color:#1e1b4b;">${it.item_code}</div>
-                        <div style="font-size:13px; color:#475569;">${it.item_name}</div>
-                        <span class="wb-zone-tag" style="${this.get_zone_badge(it.zone)}">📍 ${it.zone || 'Zone'} • ${it.warehouse}</span>
+                        <div style="font-weight:800; font-size:14.5px;">${it.item_code}</div>
+                        <div style="font-size:13px; color:#374151;">${it.item_name}</div>
+                        <span class="amz-badge" style="${this.get_zone_badge(it.zone)} margin-top:5px;">
+                            📍 Zone: ${it.zone || '-'} • ${it.warehouse}
+                        </span>
                     </div>
-                    <div class="wb-qty-pill">
+                    <div class="amz-qty-pill">
                         ${done ? '✓ ' : ''}${it.scanned_qty} / ${it.required_qty}
                     </div>
                 </div>
             `;
         }).join('');
 
-        let footer_block = current_order.packed ? `
-            <div class="wb-tracking-box">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                    <div>
-                        <div style="font-size:11px; font-weight:800; color:#4f46e5;">INTERNAL TRACKING ID</div>
-                        <div style="font-size:20px; font-weight:900; color:#1e1b4b;">${current_order.tracking_id}</div>
-                        <div style="font-size:12px; color:#059669; font-weight:700;">
-                            ${current_order.delivery_mode}: ${current_order.delivery_man || 'Unassigned'}
-                        </div>
-                    </div>
-                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                        <select id="sel-del-mode" class="form-control" style="width:195px; border-radius:10px; font-weight:600;">
-                            <option value="In-House Delivery" ${current_order.delivery_mode === 'In-House Delivery' ? 'selected' : ''}>🚚 In-House Delivery</option>
-                            <option value="Direct Customer Handover" ${current_order.delivery_mode === 'Direct Customer Handover' ? 'selected' : ''}>🤝 Direct Customer Handover</option>
-                        </select>
-                        <input type="text" id="inp-del-man" class="form-control" style="width:155px; border-radius:10px;"
-                            placeholder="Driver Name..." value="${current_order.delivery_man === 'Counter Handover' ? '' : (current_order.delivery_man || '')}">
-                        <button class="wb-btn-label" id="btn-save-handover" data-dn="${current_order.delivery_note}">
-                            🏷️ Assign & Print 4×6
-                        </button>
-                        <button class="wb-btn-invoice" id="btn-print-invoice" data-dn="${current_order.delivery_note}">
-                            🧾 Print Invoice
-                        </button>
-                    </div>
-                </div>
-            </div>
-        ` : `
-            <div style="background:linear-gradient(90deg,#eef2ff,#fdf2f8); border-radius:12px; padding:12px; text-align:center; font-size:13px; color:#4338ca; font-weight:600;">
-                🔒 Scan every physical item barcode above to auto-generate the Tracking ID
-            </div>
-        `;
-
         ws.html(`
+            ${scanner_bar}
             ${celebration}
-            <div class="wb-card">
-                <div class="wb-header-row">
-                    <div>
-                        <span style="font-size:12px; font-weight:800; color:#7c3aed;">PICK LIST: ${st.pick_list}</span>
-                        <h3 class="wb-title">${current_order.customer_name}</h3>
-                        <p class="wb-subtitle">Order: <strong>${current_order.sales_order}</strong></p>
+            <div class="amz-pack-grid">
+                <!-- LEFT COLUMN: ORDERS IN THIS PICK LIST -->
+                <div class="amz-pack-col">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <span class="amz-badge amz-badge-amber">PICK LIST: ${st.pick_list}</span>
+                        <button class="amz-btn-secondary" id="btn-clear-pack" style="padding:4px 9px;">Clear</button>
                     </div>
-                    <button class="wb-btn-ghost" id="btn-reset-pack">Switch Pick List</button>
+                    <div style="font-size:11.5px; font-weight:800; color:#565959; text-transform:uppercase; margin-bottom:8px;">
+                        Orders to Pack (${st.orders.length})
+                    </div>
+                    ${order_pills}
+                    ${handover_box}
                 </div>
 
-                <div class="wb-pills">${pills}</div>
-                <div class="wb-progress-wrap"><div class="wb-progress-fill" style="width:${pct}%;"></div></div>
-                ${sku_cards}
-                ${footer_block}
+                <!-- RIGHT COLUMN: ITEMS TO SCAN -->
+                <div class="amz-pack-col" style="background:#ffffff;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <h4 class="amz-title">${current_order.customer_name}</h4>
+                            <p class="amz-subtitle">Order: <strong>${current_order.sales_order}</strong></p>
+                        </div>
+                        <span class="amz-badge ${current_order.packed ? 'amz-badge-green' : 'amz-badge-blue'}" style="font-size:12.5px;">
+                            ${total_scan} / ${total_req} Verified (${pct}%)
+                        </span>
+                    </div>
+
+                    <div class="amz-progress-wrap"><div class="amz-progress-fill" style="width:${pct}%;"></div></div>
+
+                    <div style="font-size:11.5px; font-weight:800; color:#565959; text-transform:uppercase; margin-bottom:8px;">
+                        SKUs to Scan (${current_order.items.length})
+                    </div>
+                    ${sku_cards}
+                </div>
             </div>
         `);
 
-        ws.find('.wb-pill').on('click', (e) => {
+        this.bind_pack_bar_events(ws);
+
+        ws.find('.amz-order-pill').on('click', (e) => {
             this.active_order_idx = parseInt($(e.currentTarget).data('idx'));
-            this.render_pack_station();
+            this.render_pack_section();
         });
 
-        ws.find('#btn-reset-pack').on('click', () => {
+        ws.find('#btn-clear-pack').on('click', () => {
             this.pack_state = null;
-            this.render_pack_station();
+            this.render_pack_section();
         });
 
         ws.find('#btn-save-handover').on('click', (e) => {
@@ -433,7 +764,8 @@ class ColorfulBarcodeApp {
                 callback: () => {
                     this.feedback(true);
                     window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Dispatch%20Label%204x6`, '_blank');
-                    this.load_pick_list_for_packing(this.pack_state.pick_list);
+                    this.load_pick_list_for_packing(this.pack_state.pick_list, false);
+                    this.render_picklist_section();
                 }
             });
         });
@@ -448,200 +780,24 @@ class ColorfulBarcodeApp {
                 }
             });
         });
+
+        ws.find('#scanner-input').focus();
     }
 
-    render_reports() {
-        const ws = this.page.main.find('#workspace');
-        ws.html(`<div class="wb-card text-center text-muted py-5">Loading warehouse analytics...</div>`);
-
-        frappe.call({
-            method: 'warehouse_barcode.warehouse_barcode.api.get_warehouse_report',
-            args: { date_range: this.report_range, search: this.report_search },
-            callback: (r) => {
-                const data = r.message || { kpis: {}, pick_lists: [], completed_orders: [] };
-                this.last_report_data = data;
-                const k = data.kpis;
-
-                let orders_rows = data.completed_orders.map(o => `
-                    <tr>
-                        <td>
-                            <strong style="color:#4f46e5; font-size:14px;">${o.custom_tracking_id || '-'}</strong><br>
-                            <small style="color:#64748b;">${o.posting_date}</small>
-                        </td>
-                        <td>
-                            <strong>${o.sales_order}</strong><br>
-                            <small style="color:#64748b;">DN: ${o.name}</small>
-                        </td>
-                        <td>
-                            <strong>${o.customer_name}</strong><br>
-                            <small style="color:#059669; font-weight:700;">${o.custom_delivery_mode || 'Dispatch'} (${o.custom_delivery_man || 'Unassigned'})</small>
-                        </td>
-                        <td><strong>${parseInt(o.total_qty)} pcs</strong></td>
-                        <td style="text-align:right; white-space:nowrap;">
-                            <button class="wb-btn-label rep-label-btn" data-dn="${o.name}">🏷️ Label</button>
-                            <button class="wb-btn-invoice rep-inv-btn" data-dn="${o.name}" data-inv="${o.sales_invoice || ''}">🧾 Invoice</button>
-                        </td>
-                    </tr>
-                `).join('');
-
-                let pl_rows = data.pick_lists.map(p => `
-                    <tr>
-                        <td><strong style="color:#7c3aed;">${p.name}</strong></td>
-                        <td>${p.orders_count} Orders</td>
-                        <td><strong>${parseInt(p.total_qty)} pcs</strong></td>
-                        <td>${p.packer_name}</td>
-                        <td style="text-align:right;">
-                            <button class="wb-btn-ghost rep-pl-btn" data-pl="${p.name}">📋 Reprint Pick</button>
-                        </td>
-                    </tr>
-                `).join('');
-
-                ws.html(`
-                    <div class="wb-kpi-grid">
-                        <div class="wb-kpi" style="background:linear-gradient(135deg,#f59e0b,#ea580c);">
-                            <div class="wb-kpi-num">${k.ready_to_pick || 0}</div>
-                            <div class="wb-kpi-lbl">⏳ Ready to Pick</div>
-                        </div>
-                        <div class="wb-kpi" style="background:linear-gradient(135deg,#6366f1,#4f46e5);">
-                            <div class="wb-kpi-num">${k.completed_pick_lists || 0}</div>
-                            <div class="wb-kpi-lbl">📋 Compiled Pick Lists</div>
-                        </div>
-                        <div class="wb-kpi" style="background:linear-gradient(135deg,#10b981,#059669);">
-                            <div class="wb-kpi-num">${k.packed_orders || 0}</div>
-                            <div class="wb-kpi-lbl">✅ Packed Orders</div>
-                        </div>
-                        <div class="wb-kpi" style="background:linear-gradient(135deg,#ec4899,#db2777);">
-                            <div class="wb-kpi-num">${k.items_verified || 0}</div>
-                            <div class="wb-kpi-lbl">📦 Items Verified</div>
-                        </div>
-                    </div>
-
-                    <div class="wb-card">
-                        <div class="wb-header-row" style="margin-bottom:0;">
-                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                                <button class="wb-btn-ghost range-btn ${this.report_range === 'today' ? 'active-filter' : ''}" data-range="today">Today</button>
-                                <button class="wb-btn-ghost range-btn ${this.report_range === 'yesterday' ? 'active-filter' : ''}" data-range="yesterday">Yesterday</button>
-                                <button class="wb-btn-ghost range-btn ${this.report_range === 'week' ? 'active-filter' : ''}" data-range="week">Last 7 Days</button>
-                                <button class="wb-btn-ghost range-btn ${this.report_range === 'all' ? 'active-filter' : ''}" data-range="all">All Time</button>
-                            </div>
-                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                <input type="text" id="rep-search-input" class="form-control" style="width:200px; border-radius:10px;"
-                                    placeholder="Search Tracking / Customer..." value="${this.report_search}">
-                                <button class="wb-btn-wave" style="padding:8px 14px; font-size:12px;" id="btn-export-csv">📥 Export CSV</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="wb-card">
-                        <div class="wb-header-row">
-                            <div>
-                                <h3 class="wb-title">✅ Completed Orders & Handover Log (${data.completed_orders.length})</h3>
-                                <p class="wb-subtitle">Track driver assignments, counter pickups, and reprint labels/invoices</p>
-                            </div>
-                        </div>
-                        <div style="overflow-x:auto;">
-                            <table class="wb-rep-table">
-                                <thead>
-                                    <tr>
-                                        <th>Tracking ID</th>
-                                        <th>Order / DN</th>
-                                        <th>Customer & Delivery</th>
-                                        <th>Qty</th>
-                                        <th style="text-align:right;">Reprint Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${orders_rows || '<tr><td colspan="5" class="text-center text-muted">No completed orders in this period.</td></tr>'}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="wb-card">
-                        <div class="wb-header-row">
-                            <div>
-                                <h3 class="wb-title">📋 Compiled Pick Lists (${data.pick_lists.length})</h3>
-                                <p class="wb-subtitle">History of single and multi-order wave pick lists</p>
-                            </div>
-                        </div>
-                        <div style="overflow-x:auto;">
-                            <table class="wb-rep-table">
-                                <thead>
-                                    <tr>
-                                        <th>Pick List ID</th>
-                                        <th>Batch Size</th>
-                                        <th>Total Picked</th>
-                                        <th>Staff</th>
-                                        <th style="text-align:right;">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${pl_rows || '<tr><td colspan="5" class="text-center text-muted">No compiled pick lists in this period.</td></tr>'}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                `);
-
-                ws.find('.range-btn').on('click', (e) => {
-                    this.report_range = $(e.currentTarget).data('range');
-                    this.render_reports();
-                });
-
-                ws.find('#rep-search-input').on('keypress', (e) => {
-                    if (e.which === 13) {
-                        this.report_search = $(e.currentTarget).val().trim();
-                        this.render_reports();
-                    }
-                });
-
-                ws.find('.rep-label-btn').on('click', (e) => {
-                    const dn = $(e.currentTarget).data('dn');
-                    window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Dispatch%20Label%204x6`, '_blank');
-                });
-
-                ws.find('.rep-inv-btn').on('click', (e) => {
-                    const dn = $(e.currentTarget).data('dn');
-                    const inv = $(e.currentTarget).data('inv');
-                    if (inv) {
-                        window.open(`/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(inv)}&trigger_print=1`, '_blank');
-                    } else {
-                        frappe.call({
-                            method: 'warehouse_barcode.warehouse_barcode.api.create_and_get_invoice',
-                            args: { delivery_note_name: dn },
-                            callback: (res) => {
-                                window.open(`/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(res.message)}&trigger_print=1`, '_blank');
-                                this.render_reports();
-                            }
-                        });
-                    }
-                });
-
-                ws.find('.rep-pl-btn').on('click', (e) => {
-                    const pl = $(e.currentTarget).data('pl');
-                    window.open(`/printview?doctype=Pick%20List&name=${encodeURIComponent(pl)}&trigger_print=1&format=Wave%20Pick%20List`, '_blank');
-                });
-
-                ws.find('#btn-export-csv').on('click', () => this.export_dispatch_csv());
-            }
+    bind_pack_bar_events(ws) {
+        ws.find('#btn-submit-scan').on('click', () => {
+            const input = ws.find('#scanner-input');
+            const val = input.val().trim();
+            input.val('');
+            if (val) this.on_barcode(val);
         });
-    }
 
-    export_dispatch_csv() {
-        const rows = (this.last_report_data && this.last_report_data.completed_orders) || [];
-        if (!rows.length) {
-            frappe.show_alert({ message: 'No orders to export', indicator: 'orange' });
-            return;
-        }
-        let csv = 'Tracking ID,Date,Sales Order,Delivery Note,Sales Invoice,Customer,Delivery Mode,Delivery Man,Total Qty\n';
-        rows.forEach(r => {
-            csv += `"${r.custom_tracking_id || ''}","${r.posting_date}","${r.sales_order}","${r.name}","${r.sales_invoice || ''}","${r.customer_name}","${r.custom_delivery_mode || ''}","${r.custom_delivery_man || ''}","${r.total_qty}"\n`;
+        ws.find('#btn-cam').on('click', () => {
+            new frappe.ui.Scanner({
+                dialog: true, multiple: true,
+                on_scan: (d) => { if (d && d.decodedText) this.on_barcode(d.decodedText); }
+            });
         });
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `Handover_Manifest_${frappe.datetime.nowdate()}.csv`;
-        link.click();
     }
 
     on_barcode(code) {
@@ -652,21 +808,21 @@ class ColorfulBarcodeApp {
                 const res = r.message;
                 if (res.type === 'Pick List') {
                     this.feedback(true);
-                    this.tab = 'pack_station';
-                    this.page.main.find('.wb-nav-btn').removeClass('active');
-                    this.page.main.find('.wb-nav-btn[data-tab="pack_station"]').addClass('active');
-                    this.load_pick_list_for_packing(res.name);
+                    this.load_pick_list_for_packing(res.name, true);
                     return;
                 }
-                if (this.tab === 'pack_station' && this.pack_state && res.item) {
+                if (this.pack_state && res.item) {
                     this.verify_scanned_item(res.item.name);
+                } else {
+                    this.feedback(false);
+                    frappe.show_alert({ message: 'Scan or enter a Pick List ID first before scanning items.', indicator: 'orange' });
                 }
             },
             error: () => this.feedback(false)
         });
     }
 
-    load_pick_list_for_packing(pick_list_name) {
+    load_pick_list_for_packing(pick_list_name, scroll_to_pack = false) {
         frappe.call({
             method: 'warehouse_barcode.warehouse_barcode.api.get_pick_list_pack_state',
             args: { pick_list_name },
@@ -674,7 +830,11 @@ class ColorfulBarcodeApp {
                 this.pack_state = r.message;
                 const first_unpacked = this.pack_state.orders.findIndex(o => !o.packed);
                 this.active_order_idx = first_unpacked >= 0 ? first_unpacked : 0;
-                this.render_pack_station();
+                this.render_pack_section();
+                if (scroll_to_pack) {
+                    const el = document.getElementById('pack-section-anchor');
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
             }
         });
     }
@@ -683,7 +843,7 @@ class ColorfulBarcodeApp {
         const order = this.pack_state.orders[this.active_order_idx];
         if (order.packed) {
             this.feedback(false);
-            frappe.show_alert({ message: 'Order already packed! Switch to an unpacked order.', indicator: 'orange' });
+            frappe.show_alert({ message: 'Order already packed! Select an unpacked order on the left.', indicator: 'orange' });
             return;
         }
 
@@ -696,7 +856,7 @@ class ColorfulBarcodeApp {
 
         line.scanned_qty += 1;
         this.feedback(true);
-        this.render_pack_station();
+        this.render_pack_section();
 
         if (order.items.every(i => i.scanned_qty === i.required_qty)) {
             frappe.call({
@@ -709,7 +869,8 @@ class ColorfulBarcodeApp {
                 callback: (r) => {
                     this.feedback(true);
                     frappe.show_alert({ message: `Packed! Tracking: ${r.message.tracking_id}`, indicator: 'green' });
-                    this.load_pick_list_for_packing(this.pack_state.pick_list);
+                    this.load_pick_list_for_packing(this.pack_state.pick_list, false);
+                    this.render_picklist_section();
                 }
             });
         }
