@@ -8,7 +8,7 @@ app_license = "MIT"
 add_to_apps_screen = [
 	{
 		"name": "warehouse_barcode",
-		"logo": "/assets/warehouse_barcode/images/warehouse_barcode_icon.png",
+		"logo": "/assets/warehouse_barcode/images/warehouse_barcode_icon.svg",
 		"title": "Warehouse Barcode",
 		"route": "/desk/warehouse-barcode/barcode-scanner",
 	}
