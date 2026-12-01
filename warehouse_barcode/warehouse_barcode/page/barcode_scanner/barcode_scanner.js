@@ -17,13 +17,21 @@ class FRBarcodeApp {
         this.pack_state = null;
         this.active_order_idx = 0;
         this.insight_range = 'today'; // 'today' | 'yesterday' | 'week' | 'all'
+this.app_mode = 'home';
+this.receipt_tab = 'receive_po';
+this.adj_tab = 'bin_transfer';
+this.warehouses = [];
+this.active_po = null;
+this.putaway_items = [];
+this.transfer_items = [];
+this.count_items = [];
+this.blind_count = false;
+this.damage_items = [];
 
         this.inject_styles();
         this.setup_layout();
         this.bind_events();
-        this.render_picklist_section();
-        this.render_pack_section();
-        this.render_insights_section();
+        this.init();
     }
 
     get_zone_badge(zone) {
@@ -251,6 +259,74 @@ class FRBarcodeApp {
                 .fr-kpi-val { font-size: 28px; font-weight: 900; line-height: 1.1; }
                 .fr-kpi-lbl { font-size: 11.5px; font-weight: 800; opacity: 0.92; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
                 .fr-date-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+      /* HOME LAUNCHER & MULTI-MODE UI */
+      .fr-home-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 16px;
+        margin-top: 12px;
+      }
+      @media (min-width: 768px) {
+        .fr-home-grid { grid-template-columns: repeat(3, 1fr); gap: 20px; }
+      }
+      .fr-mode-card {
+        background: #ffffff;
+        border: 1.5px solid #e2e8f0;
+        border-radius: 18px;
+        padding: 24px 20px;
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 170px;
+      }
+      .fr-mode-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+        border-color: #6366f1;
+      }
+      .fr-mode-card-title { font-size: 20px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+      .fr-mode-card-desc { font-size: 13px; color: #64748b; margin-bottom: 14px; }
+      .fr-count-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+      .fr-count-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 5px 12px; border-radius: 999px;
+        font-size: 12.5px; font-weight: 700;
+        background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe;
+      }
+      .fr-mode-switcher {
+        display: flex; flex-wrap: wrap; gap: 8px; width: 100%;
+      }
+      .fr-mode-pill {
+        border: 1px solid rgba(255,255,255,0.22);
+        background: rgba(255,255,255,0.1);
+        color: #fff;
+        padding: 7px 14px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      .fr-mode-pill:hover { background: rgba(255,255,255,0.2); }
+      .fr-mode-pill.active { background: #fff; color: #1e293b; border-color: #fff; }
+      .fr-stepper-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; border-radius: 8px;
+        border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a;
+        font-size: 16px; font-weight: 800; cursor: pointer;
+      }
+      .fr-stepper-btn:hover { background: #e2e8f0; }
+      .fr-variance-pos { color: #059669; font-weight: 800; }
+      .fr-variance-neg { color: #dc2626; font-weight: 800; }
+      .fr-subtabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+      .fr-subtab-btn {
+        padding: 9px 16px; border-radius: 10px; border: 1.5px solid #cbd5e1;
+        background: #fff; color: #334155; font-size: 13.5px; font-weight: 700; cursor: pointer;
+      }
+      .fr-subtab-btn.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
             </style>
         `);
     }
@@ -269,8 +345,15 @@ class FRBarcodeApp {
                             </div>
                         </div>
                         <div class="fr-live-pill">🟢 SCANNER ONLINE</div>
+            <div id="fr-mode-switcher" class="fr-mode-switcher" style="display:none;margin-top:12px;">
+              <button type="button" class="fr-mode-pill" data-mode="home">← All Modes</button>
+              <button type="button" class="fr-mode-pill" data-mode="dispatch">📦 Dispatch</button>
+              <button type="button" class="fr-mode-pill" data-mode="receipt">📥 Receipt</button>
+              <button type="button" class="fr-mode-pill" data-mode="adjustment">⚖️ Adjustment</button>
+            </div>
                     </div>
-
+          <div id="fr-home-view"></div>
+          <div id="fr-dispatch-view" style="display:none;">
                     <!-- 1. TOP HORIZONTAL PICK LIST MENU -->
                     <div class="fr-card">
                         <div class="fr-htab-bar">
@@ -296,6 +379,9 @@ class FRBarcodeApp {
                     <div class="fr-card">
                         <div class="fr-card-body" id="insights-workspace"></div>
                     </div>
+          </div>
+          <div id="fr-receipt-view" style="display:none;"></div>
+          <div id="fr-adjustment-view" style="display:none;"></div>
                 </div>
             </div>
         `);
@@ -307,6 +393,10 @@ class FRBarcodeApp {
             $(e.currentTarget).addClass('active');
             this.render_picklist_section();
         });
+    this.page.main.find('.fr-mode-pill').on('click', (e) => {
+      const mode = $(e.currentTarget).data('mode');
+      this.switch_mode(mode);
+    });
     }
 
     bind_events() {
@@ -1033,4 +1123,799 @@ class FRBarcodeApp {
             }
         });
     }
+
+  init() {
+    this.preload_warehouses();
+    this.switch_mode('home');
+  }
+
+  preload_warehouses(cb) {
+    frappe.call({
+      method: 'warehouse_barcode.warehouse_barcode.api.get_warehouses_and_zones',
+      callback: (r) => {
+        this.warehouses = r.message || [];
+        if (cb) cb(this.warehouses);
+      }
+    });
+  }
+
+  warehouse_options(selected = '') {
+    return (this.warehouses || []).map(w =>
+      `<option value="${frappe.utils.escape_html(w.name)}" ${w.name === selected ? 'selected' : ''}>${frappe.utils.escape_html(w.name)}${w.custom_zone ? ' (' + frappe.utils.escape_html(w.custom_zone) + ')' : ''}</option>`
+    ).join('');
+  }
+
+  switch_mode(mode) {
+    this.app_mode = mode;
+    const views = {
+      home: '#fr-home-view',
+      dispatch: '#fr-dispatch-view',
+      receipt: '#fr-receipt-view',
+      adjustment: '#fr-adjustment-view'
+    };
+    Object.keys(views).forEach(k => {
+      this.page.main.find(views[k]).toggle(k === mode);
+    });
+    const switcher = this.page.main.find('#fr-mode-switcher');
+    switcher.toggle(mode !== 'home');
+    switcher.find('.fr-mode-pill').removeClass('active').filter(`[data-mode="${mode}"]`).addClass('active');
+
+    if (mode === 'home') {
+      this.render_home_view();
+    } else if (mode === 'dispatch') {
+      this.render_picklist_section();
+      this.render_pack_section();
+      this.render_insights_section();
+    } else if (mode === 'receipt') {
+      this.render_receipt_view();
+    } else if (mode === 'adjustment') {
+      this.render_adjustment_view();
+    }
+  }
+
+  render_home_view() {
+    const container = this.page.main.find('#fr-home-view');
+    container.html('<div class="fr-card"><div class="fr-card-body text-center text-muted py-4">Loading warehouse modes...</div></div>');
+    frappe.call({
+      method: 'warehouse_barcode.warehouse_barcode.api.get_home_counts',
+      callback: (r) => {
+        const c = r.message || {};
+        container.html(`
+          <div class="fr-home-grid">
+            <div class="fr-mode-card" data-mode="dispatch">
+              <div>
+                <div class="fr-mode-card-title">📦 Dispatch</div>
+                <div class="fr-mode-card-desc">Pick Lists, Packing Station, Barcode Verification & Delivery Labels</div>
+              </div>
+              <div class="fr-count-pills">
+                <span class="fr-count-pill">${c.ready_to_pick ?? 0} Ready to Pick</span>
+                <span class="fr-count-pill">${c.active_picklists ?? 0} Active Pick Lists</span>
+              </div>
+            </div>
+            <div class="fr-mode-card" data-mode="receipt">
+              <div>
+                <div class="fr-mode-card-title">📥 Receipt</div>
+                <div class="fr-mode-card-desc">Receive Purchase Orders, GRN Slips & Put-Away Transfers</div>
+              </div>
+              <div class="fr-count-pills">
+                <span class="fr-count-pill">${c.pending_pos ?? 0} Pending Purchase Orders</span>
+              </div>
+            </div>
+            <div class="fr-mode-card" data-mode="adjustment">
+              <div>
+                <div class="fr-mode-card-title">⚖️ Adjustment</div>
+                <div class="fr-mode-card-desc">Bin Transfers, Physical Stock Count, Damage Write-Off & Bin Labels</div>
+              </div>
+              <div class="fr-count-pills">
+                <span class="fr-count-pill">${c.warehouses_count ?? 0} Active Warehouses/Bins</span>
+              </div>
+            </div>
+          </div>
+        `);
+        container.find('.fr-mode-card').on('click', (e) => {
+          this.switch_mode($(e.currentTarget).data('mode'));
+        });
+      }
+    });
+  }
+
+  render_receipt_view() {
+    const container = this.page.main.find('#fr-receipt-view');
+    container.html(`
+      <div class="fr-card">
+        <div class="fr-card-body">
+          <div class="fr-subtabs">
+            <button type="button" class="fr-subtab-btn ${this.receipt_tab === 'receive_po' ? 'active' : ''}" data-rtab="receive_po">📥 Receive PO</button>
+            <button type="button" class="fr-subtab-btn ${this.receipt_tab === 'putaway' ? 'active' : ''}" data-rtab="putaway">🚚 Put-Away Transfer</button>
+          </div>
+          <div id="rcpt-tab-body"></div>
+        </div>
+      </div>
+    `);
+    container.find('.fr-subtab-btn').on('click', (e) => {
+      this.receipt_tab = $(e.currentTarget).data('rtab');
+      this.render_receipt_view();
+    });
+    if (this.receipt_tab === 'receive_po') {
+      this.render_receive_po(container.find('#rcpt-tab-body'));
+    } else {
+      this.render_putaway_transfer(container.find('#rcpt-tab-body'));
+    }
+  }
+
+  render_receive_po(body) {
+    if (this.active_po) {
+      const po = this.active_po;
+      const wh_opts = this.warehouse_options(this.rcpt_target_wh || '');
+      const rows = (po.items || []).map((it, idx) => `
+        <tr>
+          <td><strong>${frappe.utils.escape_html(it.item_code)}</strong><br><small class="text-muted">${frappe.utils.escape_html(it.item_name || '')}</small></td>
+          <td>${it.pending_qty} ${frappe.utils.escape_html(it.uom || '')}</td>
+          <td><strong>${it.scanned_qty || 0}</strong></td>
+          <td>
+            <button type="button" class="fr-stepper-btn rcpt-dec" data-idx="${idx}">-</button>
+            <button type="button" class="fr-stepper-btn rcpt-inc" data-idx="${idx}">+</button>
+          </td>
+        </tr>
+      `).join('');
+
+      body.html(`
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <div>
+            <h4 style="margin:0;">PO: ${frappe.utils.escape_html(po.name)}</h4>
+            <small class="text-muted">${frappe.utils.escape_html(po.supplier_name || po.supplier || '')}</small>
+          </div>
+          <button type="button" class="btn btn-default btn-sm" id="rcpt-back-btn">← Back to Pending POs</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <input type="text" id="rcpt-scan-input" class="form-control" style="max-width:340px;" placeholder="Scan item barcode or enter item code...">
+          <select id="rcpt-target-wh" class="form-control" style="max-width:280px;">
+            <option value="">Default PO Warehouse</option>
+            ${wh_opts}
+          </select>
+        </div>
+        <div class="fr-table-wrap">
+          <table class="fr-table">
+            <thead><tr><th>Item</th><th>Pending</th><th>Scanned</th><th>Qty</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div id="rcpt-submit-result" style="margin-top:14px;"></div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="rcpt-submit-btn">Submit Purchase Receipt</button>
+        </div>
+      `);
+
+      body.find('#rcpt-back-btn').on('click', () => {
+        this.active_po = null;
+        this.render_receipt_view();
+      });
+      body.find('#rcpt-target-wh').on('change', (e) => {
+        this.rcpt_target_wh = $(e.currentTarget).val();
+      });
+      body.find('.rcpt-inc').on('click', (e) => {
+        const idx = $(e.currentTarget).data('idx');
+        const it = this.active_po.items[idx];
+        if ((it.scanned_qty || 0) >= it.pending_qty) {
+          frappe.show_alert({ message: `Over-receipt prevented for ${it.item_code} (max ${it.pending_qty})`, indicator: 'orange' });
+          return;
+        }
+        it.scanned_qty = (it.scanned_qty || 0) + 1;
+        this.render_receive_po(body);
+      });
+      body.find('.rcpt-dec').on('click', (e) => {
+        const idx = $(e.currentTarget).data('idx');
+        const it = this.active_po.items[idx];
+        it.scanned_qty = Math.max(0, (it.scanned_qty || 0) - 1);
+        this.render_receive_po(body);
+      });
+      body.find('#rcpt-scan-input').on('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        const code = $(e.currentTarget).val().trim();
+        if (!code) return;
+        $(e.currentTarget).val('');
+        frappe.call({
+          method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+          args: { barcode: code },
+          callback: (r) => {
+            const res = r.message;
+            const item_code = res && res.type === 'Item' ? res.item_code : code;
+            const match = (this.active_po.items || []).find(x => x.item_code === item_code && (x.scanned_qty || 0) < x.pending_qty);
+            if (!match) {
+              const anyMatch = (this.active_po.items || []).find(x => x.item_code === item_code);
+              frappe.show_alert({
+                message: anyMatch ? `Over-receipt prevented: ${item_code} already at pending qty` : `Item ${code} not found on PO`,
+                indicator: 'red'
+              });
+              return;
+            }
+            match.scanned_qty = (match.scanned_qty || 0) + 1;
+            frappe.show_alert({ message: `Scanned ${match.item_code} (${match.scanned_qty}/${match.pending_qty})`, indicator: 'green' });
+            this.render_receive_po(body);
+          }
+        });
+      });
+      body.find('#rcpt-submit-btn').on('click', () => {
+        const items_to_recv = (this.active_po.items || [])
+          .filter(x => (x.scanned_qty || 0) > 0)
+          .map(x => ({ po_detail: x.po_detail, item_code: x.item_code, qty: x.scanned_qty }));
+        if (!items_to_recv.length) {
+          frappe.msgprint('Please scan at least one item before submitting.');
+          return;
+        }
+        frappe.call({
+          method: 'warehouse_barcode.warehouse_barcode.api.create_purchase_receipt_from_scan',
+          args: {
+            po_name: this.active_po.name,
+            items_json: JSON.stringify(items_to_recv),
+            target_warehouse: body.find('#rcpt-target-wh').val() || ''
+          },
+          freeze: true,
+          callback: (r) => {
+            const pr = r.message && r.message.purchase_receipt;
+            if (!pr) return;
+            frappe.show_alert({ message: `Purchase Receipt ${pr} created!`, indicator: 'green' });
+            body.find('#rcpt-submit-result').html(`
+              <div class="alert alert-success" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <span><strong>Purchase Receipt ${frappe.utils.escape_html(pr)}</strong> created successfully.</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <a class="btn btn-sm btn-default" target="_blank" href="/printview?doctype=Purchase%20Receipt&name=${encodeURIComponent(pr)}&trigger_print=1&format=Barcode%20GRN%20Slip">Print A5/A6 GRN Slip</a>
+                  <a class="btn btn-sm btn-primary" target="_blank" href="/printview?doctype=Purchase%20Receipt&name=${encodeURIComponent(pr)}&trigger_print=1&format=Item%20Barcode%20Label">Print Item Barcode Labels</a>
+                </div>
+              </div>
+            `);
+          }
+        });
+      });
+      return;
+    }
+
+    body.html(`
+      <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+        <input type="text" id="rcpt-search-input" class="form-control" style="max-width:360px;" placeholder="Search or scan PO number / supplier..." value="${frappe.utils.escape_html(this.rcpt_search || '')}">
+        <button type="button" class="btn btn-default" id="rcpt-search-btn">Search</button>
+      </div>
+      <div id="rcpt-po-list"><div class="text-muted">Loading pending purchase orders...</div></div>
+    `);
+
+    const load_pos = (search) => {
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.get_pending_purchase_orders',
+        args: { search: search || '' },
+        callback: (r) => {
+          const pos = r.message || [];
+          if (!pos.length) {
+            body.find('#rcpt-po-list').html('<div class="text-muted py-3">No pending purchase orders found.</div>');
+            return;
+          }
+          const rows = pos.map((p, idx) => `
+            <tr>
+              <td><strong>${frappe.utils.escape_html(p.name)}</strong></td>
+              <td>${frappe.utils.escape_html(p.supplier_name || p.supplier || '')}</td>
+              <td>${frappe.utils.escape_html(p.schedule_date || p.transaction_date || '')}</td>
+              <td>${(p.items || []).length} items</td>
+              <td style="text-align:right;"><button type="button" class="btn btn-sm btn-primary rcpt-open-po" data-idx="${idx}">Receive →</button></td>
+            </tr>
+          `).join('');
+          body.find('#rcpt-po-list').html(`
+            <div class="fr-table-wrap">
+              <table class="fr-table">
+                <thead><tr><th>PO</th><th>Supplier</th><th>Date</th><th>Items</th><th></th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `);
+          body.find('.rcpt-open-po').on('click', (e) => {
+            const po = pos[$(e.currentTarget).data('idx')];
+            this.active_po = Object.assign({}, po, {
+              items: (po.items || []).map(it => Object.assign({}, it, { scanned_qty: 0 }))
+            });
+            this.render_receive_po(body);
+          });
+        }
+      });
+    };
+
+    body.find('#rcpt-search-btn').on('click', () => {
+      this.rcpt_search = body.find('#rcpt-search-input').val().trim();
+      load_pos(this.rcpt_search);
+    });
+    body.find('#rcpt-search-input').on('keydown', (e) => {
+      if (e.key === 'Enter') {
+        this.rcpt_search = $(e.currentTarget).val().trim();
+        load_pos(this.rcpt_search);
+      }
+    });
+    load_pos(this.rcpt_search || '');
+  }
+
+  render_putaway_transfer(body) {
+    const wh_opts = this.warehouse_options();
+    const rows = (this.putaway_items || []).map((it, idx) => `
+      <tr>
+        <td><strong>${frappe.utils.escape_html(it.item_code)}</strong><br><small class="text-muted">${frappe.utils.escape_html(it.item_name || '')}</small></td>
+        <td><strong>${it.qty}</strong></td>
+        <td>
+          <button type="button" class="fr-stepper-btn pa-dec" data-idx="${idx}">-</button>
+          <button type="button" class="fr-stepper-btn pa-inc" data-idx="${idx}">+</button>
+        </td>
+      </tr>
+    `).join('');
+
+    body.html(`
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">
+        <div>
+          <label>Source (Staging) Warehouse</label>
+          <select id="pa-src-wh" class="form-control">${this.warehouse_options(this.pa_src_wh || '')}</select>
+        </div>
+        <div>
+          <label>Target (Storage) Warehouse</label>
+          <select id="pa-tgt-wh" class="form-control">${this.warehouse_options(this.pa_tgt_wh || '')}</select>
+        </div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <input type="text" id="pa-scan-input" class="form-control" style="max-width:380px;" placeholder="Scan or enter item barcode to add...">
+      </div>
+      <div class="fr-table-wrap">
+        <table class="fr-table">
+          <thead><tr><th>Item</th><th>Qty</th><th>Adjust</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="3" class="text-center text-muted py-3">Scan items to put away</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="button" class="btn btn-primary" id="pa-submit-btn">Confirm Put-Away Transfer</button>
+      </div>
+    `);
+
+    body.find('#pa-src-wh').on('change', (e) => { this.pa_src_wh = $(e.currentTarget).val(); });
+    body.find('#pa-tgt-wh').on('change', (e) => { this.pa_tgt_wh = $(e.currentTarget).val(); });
+    body.find('.pa-inc').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      this.putaway_items[idx].qty += 1;
+      this.render_putaway_transfer(body);
+    });
+    body.find('.pa-dec').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      if (this.putaway_items[idx].qty <= 1) this.putaway_items.splice(idx, 1);
+      else this.putaway_items[idx].qty -= 1;
+      this.render_putaway_transfer(body);
+    });
+    body.find('#pa-scan-input').on('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = $(e.currentTarget).val().trim();
+      if (!code) return;
+      $(e.currentTarget).val('');
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+        args: { barcode: code },
+        callback: (r) => {
+          const res = r.message;
+          const item_code = res && res.type === 'Item' ? res.item_code : code;
+          const item_name = res && res.item_name ? res.item_name : '';
+          const existing = this.putaway_items.find(x => x.item_code === item_code);
+          if (existing) existing.qty += 1;
+          else this.putaway_items.push({ item_code, item_name, qty: 1 });
+          this.render_putaway_transfer(body);
+        }
+      });
+    });
+    body.find('#pa-submit-btn').on('click', () => {
+      const src = body.find('#pa-src-wh').val();
+      const tgt = body.find('#pa-tgt-wh').val();
+      if (!src || !tgt || src === tgt) {
+        frappe.msgprint('Please select distinct Source and Target warehouses.');
+        return;
+      }
+      if (!this.putaway_items.length) {
+        frappe.msgprint('Please scan at least one item.');
+        return;
+      }
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.create_putaway_transfer',
+        args: {
+          source_warehouse: src,
+          target_warehouse: tgt,
+          items_json: JSON.stringify(this.putaway_items)
+        },
+        freeze: true,
+        callback: (r) => {
+          const se = r.message && r.message.stock_entry;
+          frappe.show_alert({ message: `Put-Away Transfer ${se || ''} completed!`, indicator: 'green' });
+          this.putaway_items = [];
+          this.render_putaway_transfer(body);
+        }
+      });
+    });
+  }
+
+  render_adjustment_view() {
+    const container = this.page.main.find('#fr-adjustment-view');
+    container.html(`
+      <div class="fr-card">
+        <div class="fr-card-body">
+          <div class="fr-subtabs">
+            <button type="button" class="fr-subtab-btn ${this.adj_tab === 'bin_transfer' ? 'active' : ''}" data-atab="bin_transfer">🔄 Bin Transfer</button>
+            <button type="button" class="fr-subtab-btn ${this.adj_tab === 'stock_count' ? 'active' : ''}" data-atab="stock_count">📋 Physical Stock Count</button>
+            <button type="button" class="fr-subtab-btn ${this.adj_tab === 'damage' ? 'active' : ''}" data-atab="damage">⚠️ Damage / Scrap</button>
+            <button type="button" class="fr-subtab-btn ${this.adj_tab === 'bin_labels' ? 'active' : ''}" data-atab="bin_labels">🏷️ Bin Labels</button>
+          </div>
+          <div id="adj-tab-body"></div>
+        </div>
+      </div>
+    `);
+    container.find('.fr-subtab-btn').on('click', (e) => {
+      this.adj_tab = $(e.currentTarget).data('atab');
+      this.render_adjustment_view();
+    });
+    const body = container.find('#adj-tab-body');
+    if (this.adj_tab === 'bin_transfer') this.render_bin_transfer(body);
+    else if (this.adj_tab === 'stock_count') this.render_stock_count(body);
+    else if (this.adj_tab === 'damage') this.render_damage_scrap(body);
+    else this.render_bin_labels(body);
+  }
+
+  render_bin_transfer(body) {
+    const rows = (this.transfer_items || []).map((it, idx) => `
+      <tr>
+        <td><strong>${frappe.utils.escape_html(it.item_code)}</strong><br><small class="text-muted">${frappe.utils.escape_html(it.item_name || '')}</small></td>
+        <td>${it.available_qty !== undefined ? it.available_qty : '-'}</td>
+        <td><strong>${it.qty}</strong></td>
+        <td>
+          <button type="button" class="fr-stepper-btn bt-dec" data-idx="${idx}">-</button>
+          <button type="button" class="fr-stepper-btn bt-inc" data-idx="${idx}">+</button>
+        </td>
+      </tr>
+    `).join('');
+
+    body.html(`
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">
+        <div>
+          <label>Source Warehouse</label>
+          <select id="bt-src-wh" class="form-control">${this.warehouse_options(this.bt_src_wh || '')}</select>
+        </div>
+        <div>
+          <label>Target Warehouse</label>
+          <select id="bt-tgt-wh" class="form-control">${this.warehouse_options(this.bt_tgt_wh || '')}</select>
+        </div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <input type="text" id="bt-scan-input" class="form-control" style="max-width:380px;" placeholder="Scan or enter item barcode to transfer...">
+      </div>
+      <div class="fr-table-wrap">
+        <table class="fr-table">
+          <thead><tr><th>Item</th><th>Available Qty</th><th>Transfer Qty</th><th>Adjust</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="4" class="text-center text-muted py-3">Scan items to transfer between bins</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="button" class="btn btn-primary" id="bt-submit-btn">Transfer Stock</button>
+      </div>
+    `);
+
+    body.find('#bt-src-wh').on('change', (e) => { this.bt_src_wh = $(e.currentTarget).val(); });
+    body.find('#bt-tgt-wh').on('change', (e) => { this.bt_tgt_wh = $(e.currentTarget).val(); });
+    body.find('.bt-inc').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      this.transfer_items[idx].qty += 1;
+      this.render_bin_transfer(body);
+    });
+    body.find('.bt-dec').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      if (this.transfer_items[idx].qty <= 1) this.transfer_items.splice(idx, 1);
+      else this.transfer_items[idx].qty -= 1;
+      this.render_bin_transfer(body);
+    });
+    body.find('#bt-scan-input').on('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = $(e.currentTarget).val().trim();
+      const src = body.find('#bt-src-wh').val();
+      if (!code) return;
+      $(e.currentTarget).val('');
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+        args: { barcode: code },
+        callback: (r) => {
+          const res = r.message;
+          const item_code = res && res.type === 'Item' ? res.item_code : code;
+          const item_name = res && res.item_name ? res.item_name : '';
+          frappe.call({
+            method: 'warehouse_barcode.warehouse_barcode.api.get_bin_stock',
+            args: { warehouse: src, item_code: item_code },
+            callback: (sr) => {
+              const bin = (sr.message || [])[0];
+              const avail = bin ? bin.actual_qty : 0;
+              const existing = this.transfer_items.find(x => x.item_code === item_code);
+              if (existing) {
+                existing.qty += 1;
+                existing.available_qty = avail;
+              } else {
+                this.transfer_items.push({ item_code, item_name, available_qty: avail, qty: 1 });
+              }
+              this.render_bin_transfer(body);
+            }
+          });
+        }
+      });
+    });
+    body.find('#bt-submit-btn').on('click', () => {
+      const src = body.find('#bt-src-wh').val();
+      const tgt = body.find('#bt-tgt-wh').val();
+      if (!src || !tgt || src === tgt) {
+        frappe.msgprint('Please select distinct Source and Target warehouses.');
+        return;
+      }
+      if (!this.transfer_items.length) {
+        frappe.msgprint('Please scan at least one item.');
+        return;
+      }
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.create_bin_transfer',
+        args: {
+          source_warehouse: src,
+          target_warehouse: tgt,
+          items_json: JSON.stringify(this.transfer_items)
+        },
+        freeze: true,
+        callback: (r) => {
+          const se = r.message && r.message.stock_entry;
+          frappe.show_alert({ message: `Bin Transfer ${se || ''} completed!`, indicator: 'green' });
+          this.transfer_items = [];
+          this.render_bin_transfer(body);
+        }
+      });
+    });
+  }
+
+  render_stock_count(body) {
+    const blind = !!this.blind_count;
+    const rows = (this.count_items || []).map((it, idx) => {
+      const sys_qty = it.actual_qty || 0;
+      const cnt_qty = it.counted_qty || 0;
+      const diff = cnt_qty - sys_qty;
+      const var_cls = diff > 0 ? 'fr-variance-pos' : (diff < 0 ? 'fr-variance-neg' : '');
+      const var_txt = diff > 0 ? `+${diff}` : `${diff}`;
+      return `
+        <tr>
+          <td><strong>${frappe.utils.escape_html(it.item_code)}</strong><br><small class="text-muted">${frappe.utils.escape_html(it.item_name || '')}</small></td>
+          ${blind ? '' : `<td>${sys_qty}</td>`}
+          <td><strong>${cnt_qty}</strong></td>
+          ${blind ? '' : `<td class="${var_cls}">${var_txt}</td>`}
+          <td>
+            <button type="button" class="fr-stepper-btn sc-dec" data-idx="${idx}">-</button>
+            <button type="button" class="fr-stepper-btn sc-inc" data-idx="${idx}">+</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    body.html(`
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:14px;">
+        <div style="min-width:240px;">
+          <label>Warehouse</label>
+          <select id="sc-wh" class="form-control">${this.warehouse_options(this.sc_wh || '')}</select>
+        </div>
+        <button type="button" class="btn btn-default" id="sc-load-btn">Load Bin Items</button>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px 8px;cursor:pointer;">
+          <input type="checkbox" id="sc-blind-toggle" ${blind ? 'checked' : ''}> Blind Count
+        </label>
+      </div>
+      <div style="margin-bottom:14px;">
+        <input type="text" id="sc-scan-input" class="form-control" style="max-width:380px;" placeholder="Scan item barcode to increment counted qty...">
+      </div>
+      <div class="fr-table-wrap">
+        <table class="fr-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              ${blind ? '' : '<th>System Qty</th>'}
+              <th>Counted Qty</th>
+              ${blind ? '' : '<th>Variance</th>'}
+              <th>Adjust</th>
+            </tr>
+          </thead>
+          <tbody>${rows || `<tr><td colspan="${blind ? 3 : 5}" class="text-center text-muted py-3">Select a warehouse and click Load Bin Items</td></tr>`}</tbody>
+        </table>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="sc-submit-btn">Submit Reconciliation</button>
+        <button type="button" class="btn btn-default" id="sc-draft-btn">Save Draft for Approval</button>
+      </div>
+    `);
+
+    body.find('#sc-wh').on('change', (e) => { this.sc_wh = $(e.currentTarget).val(); });
+    body.find('#sc-blind-toggle').on('change', (e) => {
+      this.blind_count = $(e.currentTarget).is(':checked');
+      this.render_stock_count(body);
+    });
+    body.find('#sc-load-btn').on('click', () => {
+      const wh = body.find('#sc-wh').val();
+      if (!wh) return;
+      this.sc_wh = wh;
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.get_bin_stock',
+        args: { warehouse: wh },
+        callback: (r) => {
+          this.count_items = (r.message || []).map(x => Object.assign({}, x, { counted_qty: 0 }));
+          this.render_stock_count(body);
+        }
+      });
+    });
+    body.find('.sc-inc').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      this.count_items[idx].counted_qty = (this.count_items[idx].counted_qty || 0) + 1;
+      this.render_stock_count(body);
+    });
+    body.find('.sc-dec').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      this.count_items[idx].counted_qty = Math.max(0, (this.count_items[idx].counted_qty || 0) - 1);
+      this.render_stock_count(body);
+    });
+    body.find('#sc-scan-input').on('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = $(e.currentTarget).val().trim();
+      if (!code) return;
+      $(e.currentTarget).val('');
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+        args: { barcode: code },
+        callback: (r) => {
+          const res = r.message;
+          const item_code = res && res.type === 'Item' ? res.item_code : code;
+          const existing = this.count_items.find(x => x.item_code === item_code);
+          if (existing) {
+            existing.counted_qty = (existing.counted_qty || 0) + 1;
+          } else {
+            this.count_items.push({
+              item_code,
+              item_name: res && res.item_name ? res.item_name : '',
+              actual_qty: 0,
+              counted_qty: 1
+            });
+          }
+          this.render_stock_count(body);
+        }
+      });
+    });
+
+    const submit_count = (submit_mode) => {
+      const wh = body.find('#sc-wh').val();
+      if (!wh || !this.count_items.length) {
+        frappe.msgprint('Please load or scan items first.');
+        return;
+      }
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.submit_stock_reconciliation',
+        args: {
+          warehouse: wh,
+          items_json: JSON.stringify(this.count_items.map(x => ({ item_code: x.item_code, counted_qty: x.counted_qty || 0 }))),
+          submit_mode: submit_mode
+        },
+        freeze: true,
+        callback: (r) => {
+          const sr = r.message && r.message.stock_reconciliation;
+          frappe.show_alert({ message: `Stock Reconciliation ${sr || ''} (${submit_mode}) saved!`, indicator: 'green' });
+        }
+      });
+    };
+    body.find('#sc-submit-btn').on('click', () => submit_count('submit'));
+    body.find('#sc-draft-btn').on('click', () => submit_count('draft'));
+  }
+
+  render_damage_scrap(body) {
+    const rows = (this.damage_items || []).map((it, idx) => `
+      <tr>
+        <td><strong>${frappe.utils.escape_html(it.item_code)}</strong><br><small class="text-muted">${frappe.utils.escape_html(it.item_name || '')}</small></td>
+        <td><strong>${it.qty}</strong></td>
+        <td>
+          <button type="button" class="fr-stepper-btn dmg-dec" data-idx="${idx}">-</button>
+          <button type="button" class="fr-stepper-btn dmg-inc" data-idx="${idx}">+</button>
+        </td>
+      </tr>
+    `).join('');
+
+    body.html(`
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">
+        <div>
+          <label>Warehouse</label>
+          <select id="dmg-wh" class="form-control">${this.warehouse_options(this.dmg_wh || '')}</select>
+        </div>
+        <div>
+          <label>Reason</label>
+          <input type="text" id="dmg-reason" class="form-control" placeholder="Damaged / Scrap" value="${frappe.utils.escape_html(this.dmg_reason || 'Damaged / Scrap')}">
+        </div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <input type="text" id="dmg-scan-input" class="form-control" style="max-width:380px;" placeholder="Scan or enter damaged item barcode...">
+      </div>
+      <div class="fr-table-wrap">
+        <table class="fr-table">
+          <thead><tr><th>Item</th><th>Qty</th><th>Adjust</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="3" class="text-center text-muted py-3">Scan damaged/scrap items</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div style="margin-top:14px;">
+        <button type="button" class="btn btn-danger" id="dmg-submit-btn">Submit Write-Off</button>
+      </div>
+    `);
+
+    body.find('#dmg-wh').on('change', (e) => { this.dmg_wh = $(e.currentTarget).val(); });
+    body.find('#dmg-reason').on('input', (e) => { this.dmg_reason = $(e.currentTarget).val(); });
+    body.find('.dmg-inc').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      this.damage_items[idx].qty += 1;
+      this.render_damage_scrap(body);
+    });
+    body.find('.dmg-dec').on('click', (e) => {
+      const idx = $(e.currentTarget).data('idx');
+      if (this.damage_items[idx].qty <= 1) this.damage_items.splice(idx, 1);
+      else this.damage_items[idx].qty -= 1;
+      this.render_damage_scrap(body);
+    });
+    body.find('#dmg-scan-input').on('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = $(e.currentTarget).val().trim();
+      if (!code) return;
+      $(e.currentTarget).val('');
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+        args: { barcode: code },
+        callback: (r) => {
+          const res = r.message;
+          const item_code = res && res.type === 'Item' ? res.item_code : code;
+          const item_name = res && res.item_name ? res.item_name : '';
+          const existing = this.damage_items.find(x => x.item_code === item_code);
+          if (existing) existing.qty += 1;
+          else this.damage_items.push({ item_code, item_name, qty: 1 });
+          this.render_damage_scrap(body);
+        }
+      });
+    });
+    body.find('#dmg-submit-btn').on('click', () => {
+      const wh = body.find('#dmg-wh').val();
+      const reason = body.find('#dmg-reason').val().trim() || 'Damaged / Scrap';
+      if (!wh || !this.damage_items.length) {
+        frappe.msgprint('Please select a warehouse and scan at least one item.');
+        return;
+      }
+      frappe.call({
+        method: 'warehouse_barcode.warehouse_barcode.api.create_damage_writeoff',
+        args: {
+          warehouse: wh,
+          items_json: JSON.stringify(this.damage_items),
+          reason: reason
+        },
+        freeze: true,
+        callback: (r) => {
+          const se = r.message && r.message.stock_entry;
+          frappe.show_alert({ message: `Damage Write-Off ${se || ''} submitted!`, indicator: 'orange' });
+          this.damage_items = [];
+          this.render_damage_scrap(body);
+        }
+      });
+    });
+  }
+
+  render_bin_labels(body) {
+    const render_list = (whs) => {
+      const rows = (whs || []).map(wh => `
+        <tr>
+          <td><strong>${frappe.utils.escape_html(wh.name)}</strong></td>
+          <td>${this.get_zone_badge(wh.custom_zone)}</td>
+          <td style="text-align:right;">
+            <a class="btn btn-sm btn-primary" target="_blank" href="/printview?doctype=Warehouse&name=${encodeURIComponent(wh.name)}&trigger_print=1&format=Bin%20Barcode%20Label">Print A5/A6 Bin Label</a>
+          </td>
+        </tr>
+      `).join('');
+      body.html(`
+        <div class="fr-table-wrap">
+          <table class="fr-table">
+            <thead><tr><th>Warehouse / Bin</th><th>Zone</th><th style="text-align:right;">Label</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="3" class="text-center text-muted py-3">No warehouses found</td></tr>'}</tbody>
+          </table>
+        </div>
+      `);
+    };
+    if (this.warehouses && this.warehouses.length) render_list(this.warehouses);
+    else this.preload_warehouses(render_list);
+  }
 }
