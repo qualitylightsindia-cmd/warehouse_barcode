@@ -443,7 +443,8 @@ class FRBarcodeApp {
 
                 ws.find('.single-pick-btn').on('click', (e) => {
                     e.stopPropagation();
-                    this.create_pick_list_action([$(e.currentTarget).data('so')]);
+                    e.preventDefault();
+                    this.create_pick_list_action([$(e.currentTarget).attr('data-so')]);
                 });
 
                 ws.find('#btn-wave-pick').on('click', () => {
@@ -462,6 +463,7 @@ class FRBarcodeApp {
             method: 'warehouse_barcode.warehouse_barcode.api.create_wave_pick_list',
             args: { sales_orders_json: JSON.stringify(so_list) },
             callback: (r) => {
+            if (!r.message) return;
                 const pl_name = r.message;
                 this.feedback(true);
                 frappe.show_alert({ message: `Created ${pl_name}`, indicator: 'green' });
@@ -636,8 +638,9 @@ class FRBarcodeApp {
                 });
 
                 ws.find('.pack-direct-btn').on('click', (e) => {
-                    const pl = $(e.currentTarget).data('pl');
-                    this.feedback(true);
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const pl = $(e.currentTarget).attr('data-pl');
                     this.load_pick_list_for_packing(pl, true);
                 });
             }
@@ -855,7 +858,6 @@ class FRBarcodeApp {
             callback: (r) => {
                 const res = r.message;
                 if (res.type === 'Pick List') {
-                    this.feedback(true);
                     this.load_pick_list_for_packing(res.name, true);
                     return;
                 }
@@ -875,6 +877,8 @@ class FRBarcodeApp {
             method: 'warehouse_barcode.warehouse_barcode.api.get_pick_list_pack_state',
             args: { pick_list_name },
             callback: (r) => {
+                if (!r.message || !r.message.orders) return;
+                this.feedback(true);
                 this.pack_state = r.message;
                 const first_unpacked = this.pack_state.orders.findIndex(o => !o.packed);
                 this.active_order_idx = first_unpacked >= 0 ? first_unpacked : 0;
@@ -907,6 +911,8 @@ class FRBarcodeApp {
         this.render_pack_section();
 
         if (order.items.every(i => i.scanned_qty === i.required_qty)) {
+                    if (this.is_finalizing) return;
+                this.is_finalizing = true;
             frappe.call({
                 method: 'warehouse_barcode.warehouse_barcode.api.finalize_packed_order',
                 args: {
@@ -915,11 +921,18 @@ class FRBarcodeApp {
                     scanned_items_json: JSON.stringify(order.items)
                 },
                 callback: (r) => {
+                    this.is_finalizing = false;
                     this.feedback(true);
                     frappe.show_alert({ message: `Packed! Tracking: ${r.message.tracking_id}`, indicator: 'green' });
                     this.load_pick_list_for_packing(this.pack_state.pick_list, false);
                     this.render_picklist_section();
                     this.render_insights_section();
+                },
+                error: () => {
+                    this.is_finalizing = false;
+                },
+                always: () => {
+                    this.is_finalizing = false;
                 }
             });
         }
