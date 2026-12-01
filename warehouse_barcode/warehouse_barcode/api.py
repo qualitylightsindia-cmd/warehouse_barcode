@@ -300,3 +300,71 @@ def create_and_get_invoice(delivery_note_name):
     si.insert()
     si.submit()
     return si.name
+@frappe.whitelist()
+def get_insights_summary(date_range="today"):
+    from frappe.utils import add_days
+
+    today = nowdate()
+    if date_range == "today":
+        start_date, end_date = today, today
+    elif date_range == "yesterday":
+        yest = add_days(today, -1)
+        start_date, end_date = yest, yest
+    elif date_range == "week":
+        start_date, end_date = add_days(today, -7), today
+    else:
+        start_date, end_date = "2000-01-01", today
+
+    to_pick = frappe.db.count("Sales Order", {
+        "docstatus": 1,
+        "custom_fulfillment_status": "Ready to Deliver",
+        "status": ["not in", ["Completed", "Closed", "Cancelled"]]
+    })
+
+    picking_orders = frappe.db.count("Sales Order", {
+        "docstatus": 1,
+        "custom_fulfillment_status": "Picking",
+        "status": ["not in", ["Completed", "Closed", "Cancelled"]]
+    })
+
+    packed = frappe.db.count("Delivery Note", {
+        "docstatus": 1,
+        "posting_date": ["between", [start_date, end_date]]
+    })
+
+    dispatched = frappe.db.count("Delivery Note", {
+        "docstatus": 1,
+        "posting_date": ["between", [start_date, end_date]],
+        "custom_delivery_man": ["is", "set"]
+    })
+
+    completed_picklists = frappe.db.count("Pick List", {
+        "docstatus": 1,
+        "modified": ["between", [f"{start_date} 00:00:00", f"{end_date} 23:59:59"]]
+    })
+
+    recent_dispatches = frappe.get_all(
+        "Delivery Note",
+        filters={
+            "docstatus": 1,
+            "posting_date": ["between", [start_date, end_date]]
+        },
+        fields=[
+            "name", "customer_name", "posting_date", "total_qty",
+            "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man"
+        ],
+        order_by="creation desc",
+        limit=25
+    )
+
+    for dn in recent_dispatches:
+        dn["sales_order"] = frappe.db.get_value("Delivery Note Item", {"parent": dn.name}, "against_sales_order") or "-"
+
+    return {
+        "to_pick": to_pick,
+        "picking": picking_orders,
+        "packed": packed,
+        "dispatched": dispatched,
+        "completed_picklists": completed_picklists,
+        "recent_dispatches": recent_dispatches
+    }
