@@ -238,6 +238,11 @@ def resolve_barcode(barcode):
 	serial_item = frappe.db.get_value("Serial No", barcode, "item_code")
 	if serial_item:
 		return {"type": "Item", "item": {"name": serial_item, "item_code": serial_item}, "serial_no": barcode}
+	if frappe.db.exists("Purchase Order", barcode):
+		return {"type": "Purchase Order", "name": barcode}
+
+	if frappe.db.exists("Warehouse", barcode):
+		return {"type": "Warehouse", "name": barcode}
 
 	frappe.throw(_("Unrecognized barcode or Pick List ID: {0}").format(barcode))
 
@@ -499,3 +504,334 @@ def get_insights_summary(date_range="today"):
 		"completed_picklists": completed_picklists,
 		"recent_dispatches": recent_dispatches,
 	}
+
+
+@frappe.whitelist()
+def get_home_counts():
+	ready_to_pick = frappe.db.count(
+		"Sales Order",
+		{
+			"docstatus": 1,
+			"custom_fulfillment_status": "Ready to Deliver",
+			"status": ["not in", ["Completed", "Closed", "Cancelled"]],
+		},
+	)
+	active_picklists = frappe.db.count("Pick List", {"docstatus": 0})
+	pending_pos = frappe.db.count(
+		"Purchase Order",
+		{
+			"docstatus": 1,
+			"status": ["in", ["To Receive and Bill", "To Receive"]],
+		},
+	)
+	warehouses_count = frappe.db.count("Warehouse", {"is_group": 0, "disabled": 0})
+	return {
+		"ready_to_pick": ready_to_pick,
+		"active_picklists": active_picklists,
+		"pending_pos": pending_pos,
+		"warehouses_count": warehouses_count,
+	}
+
+
+@frappe.whitelist()
+def get_pending_purchase_orders(search=""):
+	filters = {
+		"docstatus": 1,
+		"status": ["in", ["To Receive and Bill", "To Receive"]],
+	}
+	or_filters = None
+	if search:
+		search = search.strip()
+		if search:
+			or_filters = [
+				["Purchase Order", "name", "like", f"%{search}%"],
+				["Purchase Order", "supplier_name", "like", f"%{search}%"],
+				["Purchase Order", "supplier", "like", f"%{search}%"],
+			]
+
+	pos = frappe.get_all(
+		"Purchase Order",
+		filters=filters,
+		or_filters=or_filters,
+		fields=["name", "supplier", "supplier_name", "transaction_date", "schedule_date", "status", "company"],
+		order_by="transaction_date desc, modified desc",
+		limit_page_length=50,
+	)
+
+	for po in pos:
+		po_items = frappe.get_all(
+			"Purchase Order Item",
+			filters={"parent": po.name},
+			fields=["name as po_detail", "item_code", "item_name", "qty", "received_qty", "warehouse", "uom"],
+			order_by="idx asc",
+		)
+		for item in po_items:
+			item["pending_qty"] = max(0, flt(item.qty) - flt(item.received_qty))
+		po["items"] = po_items
+
+	return pos
+
+
+@frappe.whitelist()
+def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse=""):
+	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
+
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	qty_by_detail = {}
+	qty_by_item = {}
+	for row in items or []:
+		qty = flt(row.get("qty") or row.get("received_qty") or row.get("scanned_qty") or 0)
+		if row.get("po_detail"):
+			qty_by_detail[row["po_detail"]] = qty_by_detail.get(row["po_detail"], 0) + qty
+		elif row.get("item_code"):
+			qty_by_item[row["item_code"]] = qty_by_item.get(row["item_code"], 0) + qty
+
+	pr = make_purchase_receipt(po_name)
+	for d in pr.items:
+		pending_qty = flt(d.qty)
+		if d.purchase_order_item in qty_by_detail:
+			scanned_qty = qty_by_detail[d.purchase_order_item]
+		elif d.item_code in qty_by_item:
+			scanned_qty = qty_by_item.pop(d.item_code, 0)
+		else:
+			scanned_qty = 0
+
+		if scanned_qty > pending_qty:
+			frappe.throw(
+				_("Scanned quantity ({0}) exceeds pending quantity ({1}) for item {2}.").format(
+					scanned_qty, pending_qty, d.item_code
+				)
+			)
+
+		d.qty = scanned_qty
+		if target_warehouse:
+			d.warehouse = target_warehouse
+
+	pr.items = [d for d in pr.items if flt(d.qty) > 0]
+	total_received = sum(flt(d.qty) for d in pr.items)
+	if total_received <= 0:
+		frappe.throw(_("Total received quantity must be greater than 0."))
+
+	pr.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
+	pr.insert()
+	pr.submit()
+	return {"purchase_receipt": pr.name, "handled_by": pr.custom_handled_by}
+
+
+@frappe.whitelist()
+def create_putaway_transfer(source_warehouse, target_warehouse, items_json):
+	if not source_warehouse or not target_warehouse:
+		frappe.throw(_("Source and Target Warehouse are required."))
+	if source_warehouse == target_warehouse:
+		frappe.throw(_("Source and Target Warehouse cannot be the same."))
+
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	if not items:
+		frappe.throw(_("At least one item is required for put-away transfer."))
+
+	company = (
+		frappe.db.get_value("Warehouse", source_warehouse, "company")
+		or frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company")
+	)
+
+	se = frappe.new_doc("Stock Entry")
+	se.purpose = "Material Transfer"
+	se.stock_entry_type = "Material Transfer"
+	se.company = company
+	se.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
+
+	for row in items:
+		qty = flt(row.get("qty"))
+		if qty <= 0:
+			continue
+		se.append(
+			"items",
+			{
+				"item_code": row.get("item_code"),
+				"qty": qty,
+				"s_warehouse": source_warehouse,
+				"t_warehouse": target_warehouse,
+			},
+		)
+
+	if not se.items:
+		frappe.throw(_("At least one item with quantity > 0 is required."))
+
+	se.insert()
+	se.submit()
+	return {"stock_entry": se.name, "handled_by": se.custom_handled_by}
+
+
+@frappe.whitelist()
+def get_warehouses_and_zones():
+	return frappe.get_all(
+		"Warehouse",
+		filters={"is_group": 0, "disabled": 0},
+		fields=["name", "warehouse_name", "custom_zone", "company"],
+		order_by="custom_zone asc, name asc",
+	)
+
+
+@frappe.whitelist()
+def get_bin_stock(warehouse, item_code=""):
+	filters = {"warehouse": warehouse}
+	if item_code:
+		filters["item_code"] = item_code
+	else:
+		filters["actual_qty"] = [">", 0]
+
+	bins = frappe.get_all(
+		"Bin",
+		filters=filters,
+		fields=["item_code", "warehouse", "actual_qty", "reserved_qty", "projected_qty", "stock_uom"],
+		order_by="item_code asc",
+	)
+
+	if bins:
+		item_codes = list({b.item_code for b in bins})
+		item_details = {
+			d.name: d
+			for d in frappe.get_all(
+				"Item",
+				filters={"name": ["in", item_codes]},
+				fields=["name", "item_name", "stock_uom"],
+			)
+		}
+		for b in bins:
+			info = item_details.get(b.item_code, {})
+			b["item_name"] = info.get("item_name") or b.item_code
+			b["stock_uom"] = b.get("stock_uom") or info.get("stock_uom") or ""
+
+	return bins
+
+
+@frappe.whitelist()
+def create_bin_transfer(source_warehouse, target_warehouse, items_json):
+	if not source_warehouse or not target_warehouse:
+		frappe.throw(_("Source and Target Warehouse are required."))
+	if source_warehouse == target_warehouse:
+		frappe.throw(_("Source and Target Warehouse cannot be the same."))
+
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	if not items:
+		frappe.throw(_("At least one item is required for bin transfer."))
+
+	company = (
+		frappe.db.get_value("Warehouse", source_warehouse, "company")
+		or frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company")
+	)
+
+	se = frappe.new_doc("Stock Entry")
+	se.purpose = "Material Transfer"
+	se.stock_entry_type = "Material Transfer"
+	se.company = company
+	se.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
+
+	for row in items:
+		qty = flt(row.get("qty"))
+		if qty <= 0:
+			continue
+		se.append(
+			"items",
+			{
+				"item_code": row.get("item_code"),
+				"qty": qty,
+				"s_warehouse": source_warehouse,
+				"t_warehouse": target_warehouse,
+			},
+		)
+
+	if not se.items:
+		frappe.throw(_("At least one item with quantity > 0 is required."))
+
+	se.insert()
+	se.submit()
+	return {"stock_entry": se.name}
+
+
+@frappe.whitelist()
+def create_damage_writeoff(warehouse, items_json, reason="Damaged / Scrap"):
+	if not warehouse:
+		frappe.throw(_("Warehouse is required."))
+
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	if not items:
+		frappe.throw(_("At least one item is required for damage write-off."))
+
+	company = (
+		frappe.db.get_value("Warehouse", warehouse, "company")
+		or frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company")
+	)
+
+	se = frappe.new_doc("Stock Entry")
+	se.purpose = "Material Issue"
+	se.stock_entry_type = "Material Issue"
+	se.company = company
+	se.remarks = reason
+	se.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
+
+	for row in items:
+		qty = flt(row.get("qty"))
+		if qty <= 0:
+			continue
+		se.append(
+			"items",
+			{
+				"item_code": row.get("item_code"),
+				"qty": qty,
+				"s_warehouse": warehouse,
+			},
+		)
+
+	if not se.items:
+		frappe.throw(_("At least one item with quantity > 0 is required."))
+
+	se.insert()
+	se.submit()
+	return {"stock_entry": se.name}
+
+
+@frappe.whitelist()
+def submit_stock_reconciliation(warehouse, items_json, submit_mode="submit"):
+	if not warehouse:
+		frappe.throw(_("Warehouse is required."))
+
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	if not items:
+		frappe.throw(_("At least one item is required for stock reconciliation."))
+
+	company = (
+		frappe.db.get_value("Warehouse", warehouse, "company")
+		or frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company")
+	)
+
+	sr = frappe.new_doc("Stock Reconciliation")
+	sr.purpose = "Stock Reconciliation"
+	sr.company = company
+	sr.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
+
+	for row in items:
+		counted_qty = row.get("counted_qty") if "counted_qty" in row else row.get("qty")
+		sr.append(
+			"items",
+			{
+				"item_code": row.get("item_code"),
+				"warehouse": row.get("warehouse") or warehouse,
+				"qty": flt(counted_qty),
+			},
+		)
+
+	sr.insert()
+	if submit_mode == "submit":
+		sr.submit()
+
+	return {
+		"stock_reconciliation": sr.name,
+		"docstatus": sr.docstatus,
+		"items_count": len(sr.items),
+	}
+
