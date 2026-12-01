@@ -124,11 +124,13 @@ def setup_workspace():
             "app": "warehouse_barcode",
             "icon_type": "Link",
             "link_type": "External",
-            "link": "/app/barcode-scanner",
+            "link": "/desk/warehouse-barcode/barcode-scanner",
             "icon": "scan",
             "color": "#7c3aed",
             "standard": 0,
         })
+        if di.meta.has_field("logo_url"):
+            di.logo_url = "/assets/warehouse_barcode/images/warehouse_barcode_icon.svg"
         di.insert(ignore_permissions=True)
 
     frappe.db.commit()
