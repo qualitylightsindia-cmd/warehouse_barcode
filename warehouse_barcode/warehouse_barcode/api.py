@@ -1,7 +1,7 @@
 import json
 import frappe
 from frappe import _
-from frappe.utils import nowdate, getdate, add_days
+from frappe.utils import nowdate, getdate
 from frappe.model.naming import make_autoname
 from erpnext.selling.doctype.sales_order.sales_order import create_pick_list
 from erpnext.stock.doctype.pick_list.pick_list import create_delivery_note
@@ -68,6 +68,83 @@ def create_wave_pick_list(sales_orders_json):
 
 
 @frappe.whitelist()
+def get_pick_lists_by_status(status="active", search=""):
+    docstatus = 0 if status == "active" else 1
+    filters = {"docstatus": docstatus}
+    if search:
+        filters["name"] = ["like", f"%{search.strip()}%"]
+
+    pick_lists = frappe.get_all(
+        "Pick List",
+        filters=filters,
+        fields=["name", "creation", "modified", "owner"],
+        order_by="creation desc",
+        limit=100
+    )
+
+    result = []
+    for pl in pick_lists:
+        locs = frappe.get_all(
+            "Pick List Item",
+            filters={"parent": pl.name},
+            fields=["sales_order", "item_code", "item_name", "warehouse", "custom_zone", "qty", "picked_qty"],
+            order_by="idx asc"
+        )
+        if not locs:
+            continue
+
+        orders_map = {}
+        for r in locs:
+            so = r.sales_order or "DIRECT"
+            if so not in orders_map:
+                so_info = frappe.db.get_value(
+                    "Sales Order", so, ["customer_name", "custom_fulfillment_status"], as_dict=True
+                ) or {}
+                dn_list = frappe.get_all("Delivery Note Item", filters={"against_sales_order": so}, pluck="parent") or [""]
+                existing_dn = frappe.db.get_value(
+                    "Delivery Note",
+                    {"custom_pick_list": pl.name, "docstatus": 1, "name": ["in", dn_list]},
+                    ["name", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man"],
+                    as_dict=True
+                )
+                orders_map[so] = {
+                    "sales_order": so,
+                    "customer_name": so_info.get("customer_name", "Walk-in / Stock"),
+                    "fulfillment_status": so_info.get("custom_fulfillment_status", "Picking"),
+                    "packed": bool(existing_dn),
+                    "delivery_note": existing_dn.name if existing_dn else None,
+                    "tracking_id": existing_dn.custom_tracking_id if existing_dn else "",
+                    "delivery_mode": existing_dn.custom_delivery_mode if existing_dn else "",
+                    "delivery_man": existing_dn.custom_delivery_man if existing_dn else "",
+                    "items": []
+                }
+            orders_map[so]["items"].append({
+                "item_code": r.item_code,
+                "item_name": r.item_name,
+                "warehouse": r.warehouse,
+                "zone": r.custom_zone or "-",
+                "qty": int(r.qty or 0),
+                "picked_qty": int(r.picked_qty or 0)
+            })
+
+        orders_list = list(orders_map.values())
+        packed_count = sum(1 for o in orders_list if o["packed"])
+
+        result.append({
+            "name": pl.name,
+            "creation": str(pl.creation)[:16],
+            "completed_on": str(pl.modified)[:16],
+            "created_by": frappe.utils.get_fullname(pl.owner),
+            "orders_count": len(orders_list),
+            "packed_count": packed_count,
+            "total_qty": int(sum(r.qty or 0 for r in locs)),
+            "orders": orders_list
+        })
+
+    return result
+
+
+@frappe.whitelist()
 def resolve_barcode(barcode):
     barcode = barcode.strip()
 
@@ -93,11 +170,15 @@ def resolve_barcode(barcode):
         item = frappe.db.get_value("Item", serial.item_code, ["name", "item_name"], as_dict=True)
         return {"type": "Serial No", "serial_no": serial.name, "item": item}
 
-    frappe.throw(_("Unrecognized barcode: {0}").format(barcode))
+    frappe.throw(_("Unrecognized barcode or Pick List ID: {0}").format(barcode))
 
 
 @frappe.whitelist()
 def get_pick_list_pack_state(pick_list_name):
+    pick_list_name = pick_list_name.strip()
+    if not frappe.db.exists("Pick List", pick_list_name):
+        frappe.throw(_("Pick List {0} not found.").format(pick_list_name))
+
     pl = frappe.get_doc("Pick List", pick_list_name)
     orders_map = {}
 
@@ -219,94 +300,3 @@ def create_and_get_invoice(delivery_note_name):
     si.insert()
     si.submit()
     return si.name
-
-
-@frappe.whitelist()
-def get_warehouse_report(date_range="today", search=""):
-    today = nowdate()
-    if date_range == "today":
-        start_date = today
-    elif date_range == "yesterday":
-        start_date = add_days(today, -1)
-    elif date_range == "week":
-        start_date = add_days(today, -7)
-    else:
-        start_date = "2000-01-01"
-
-    end_date = add_days(today, -1) if date_range == "yesterday" else today
-
-    ready_count = frappe.db.count("Sales Order", {
-        "docstatus": 1,
-        "custom_fulfillment_status": "Ready to Deliver"
-    })
-
-    pl_filters = {
-        "docstatus": 1,
-        "creation": ["between", [f"{start_date} 00:00:00", f"{end_date} 23:59:59"]]
-    }
-    if search:
-        pl_filters["name"] = ["like", f"%{search}%"]
-
-    pick_lists = frappe.get_all(
-        "Pick List",
-        filters=pl_filters,
-        fields=["name", "creation", "owner"],
-        order_by="creation desc",
-        limit=50
-    )
-
-    for pl in pick_lists:
-        locs = frappe.get_all("Pick List Item", filters={"parent": pl.name}, fields=["sales_order", "qty", "picked_qty"])
-        pl["orders_count"] = len({r.sales_order for r in locs if r.sales_order})
-        pl["total_qty"] = sum(r.picked_qty or r.qty or 0 for r in locs)
-        pl["packer_name"] = frappe.utils.get_fullname(pl.owner)
-
-    dn_filters = {
-        "docstatus": 1,
-        "posting_date": ["between", [start_date, end_date]]
-    }
-    if search:
-        dn_filters["custom_tracking_id"] = ["like", f"%{search}%"]
-
-    delivery_notes = frappe.get_all(
-        "Delivery Note",
-        filters=dn_filters,
-        fields=[
-            "name", "customer_name", "posting_date", "total_qty",
-            "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "owner"
-        ],
-        order_by="creation desc",
-        limit=100
-    )
-
-    if search and not delivery_notes:
-        delivery_notes = frappe.get_all(
-            "Delivery Note",
-            filters={
-                "docstatus": 1,
-                "posting_date": ["between", [start_date, end_date]],
-                "customer_name": ["like", f"%{search}%"]
-            },
-            fields=[
-                "name", "customer_name", "posting_date", "total_qty",
-                "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "owner"
-            ],
-            order_by="creation desc",
-            limit=100
-        )
-
-    for dn in delivery_notes:
-        dn["sales_order"] = frappe.db.get_value("Delivery Note Item", {"parent": dn.name}, "against_sales_order") or "-"
-        dn["sales_invoice"] = frappe.db.get_value("Sales Invoice Item", {"delivery_note": dn.name, "docstatus": 1}, "parent") or ""
-        dn["packer_name"] = frappe.utils.get_fullname(dn.owner)
-
-    return {
-        "kpis": {
-            "ready_to_pick": ready_count,
-            "completed_pick_lists": len(pick_lists),
-            "packed_orders": len(delivery_notes),
-            "items_verified": int(sum(d.total_qty or 0 for d in delivery_notes))
-        },
-        "pick_lists": pick_lists,
-        "completed_orders": delivery_notes
-    }
