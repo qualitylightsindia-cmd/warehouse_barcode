@@ -81,7 +81,28 @@ def setup_custom_fields():
                 "read_only": 1,
                 "allow_on_submit": 1,
             },
-        ],
+        ], 
+        "Purchase Receipt": [{
+            "fieldname": "custom_handled_by",
+            "label": "Handled / Verified By",
+            "fieldtype": "Data",
+            "read_only": 1,
+            "allow_on_submit": 1,
+            }],
+        "Stock Entry": [{
+            "fieldname": "custom_handled_by",
+            "label": "Handled / Verified By",
+            "fieldtype": "Data",
+            "read_only": 1,
+            "allow_on_submit": 1,
+            }],
+        "Stock Reconciliation": [{
+            "fieldname": "custom_handled_by",
+            "label": "Handled / Verified By",
+            "fieldtype": "Data",
+            "read_only": 1,
+            "allow_on_submit": 1,
+            }],
     }
     create_custom_fields(custom_fields, update=True)
 
@@ -260,8 +281,20 @@ def setup_print_formats():
         <div><strong>Driver:</strong> {{ doc.custom_delivery_man or "-" }}</div>
         <div><strong>Packed / Handled By:</strong> {{ staff_name or "-" }}</div>
     </div>
-</div>"""
-
+</d</div>"""
+    grn_slip_html = """<style>
+    @page { size: A5 portrait; margin: 6mm; } .grn { font-family: Arial, sans-serif; font-size: 9pt; line-height: 1.3; } .grn table { width: 100%; border-collapse: collapse; margin-top: 6px; } .grn th, .grn td { border: 1px solid #333; padding: 3px 4px; text-align: left; }</style>
+    <div class="grn"><h3 style="margin:0 0 4px 0;">RECEIPT & PUT-AWAY SLIP</h3>
+    <div><strong>PR:</strong> {{ doc.name }} | <strong>PO Ref:</strong> {{ doc.items[0].purchase_order if doc.items else "-" }}</div>
+    <div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.posting_date) }} | <strong>Supplier:</strong> {{ doc.supplier_name or doc.supplier }}</div>
+    <table><thead><tr><th>#</th><th>Item</th><th>Qty</th><th>Warehouse</th></tr></thead><tbody>{% for row in doc.items %}<tr><td>{{ loop.index }}</td><td>{{ row.item_code }}{% if row.item_name and row.item_name != row.item_code %} - {{ row.item_name }}{% endif %}</td><td>{{ row.qty }} {{ row.uom or "" }}</td><td>{{ row.warehouse or "" }}</td></tr>{% endfor %}</tbody></table>
+    <div style="margin-top:6px;">Handled / Verified By: {{ doc.custom_handled_by or doc.owner }}</div></div>"""
+    item_barcode_html = """<style>
+    @page { size: A5 portrait; margin: 6mm; } .ibl { font-family: Arial, sans-serif; font-size: 9pt; } .ibl-card { border: 1px solid #333; padding: 6px; margin-bottom: 6px; page-break-inside: avoid; } .ibl-bc { font-family: monospace; font-size: 14pt; letter-spacing: 2px; border: 1px dashed #333; padding: 4px; margin-top: 4px; text-align: center; }</style>
+    <div class="ibl">{% for row in doc.items %}<div class="ibl-card"><div><strong>{{ row.item_code }}</strong> - {{ row.item_name }}</div><div>Qty: {{ row.qty }} {{ row.uom or "" }}</div><div class="ibl-bc">*{{ row.item_code }}*</div></div>{% endfor %}</div>"""
+    bin_barcode_html = """<style>
+    @page { size: A5 portrait; margin: 6mm; } .bin { font-family: Arial, sans-serif; border: 2px solid #000; padding: 10px; } .bin-bc { font-family: monospace; font-size: 16pt; font-weight: bold; letter-spacing: 2px; border: 2px dashed #000; padding: 8px; margin-top: 8px; text-align: center; }</style>
+    <div class="bin"><div style="font-size:13pt; font-weight:bold;">{{ doc.warehouse_name or doc.name }}</div><div>Zone: {{ doc.custom_zone or "ZZZ" }}</div><div>Company: {{ doc.company or "" }}</div><div class="bin-bc">{{ doc.name }}</div></div>"""
     formats = [
         {
             "name": "Wave Pick List",
@@ -272,7 +305,9 @@ def setup_print_formats():
             "name": "Barcode Delivery Label",
             "doc_type": "Delivery Note",
             "html": delivery_label_html,
-        },
+        }, {"name": "Barcode GRN Slip", "doc_type": "Purchase Receipt", "html": grn_slip_html},
+            {"name": "Item Barcode Label", "doc_type": "Purchase Receipt", "html": item_barcode_html},
+        {"name": "Bin Barcode Label", "doc_type": "Warehouse", "html": bin_barcode_html},
     ]
 
     for fmt in formats:
