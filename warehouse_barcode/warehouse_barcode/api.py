@@ -418,7 +418,7 @@ def create_and_get_invoice(delivery_note_name):
 
 
 @frappe.whitelist()
-"grand_total"\],(date_range="today"):
+def get_insights_summary(date_range="today"):
 	today = getdate(nowdate())
 	if date_range == "today":
 		start_date = today
