@@ -70,8 +70,8 @@ class FRBarcodeApp {
                     color: #fff; font-weight: 900; font-size: 14px;
                     padding: 8px 10px; border-radius: 12px; letter-spacing: 0.04em;
                 }
-                .fr-topbar h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: 0.02em; }
-                .fr-topbar p { margin: 2px 0 0 0; font-size: 12px; color: #c7d2fe; }
+                .fr-topbar h2 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: 0.02em;  color: #ffffff !important;}
+                .fr-topbar p { margin: 2px 0 0 0; font-size: 12px; color: #cbd5e1 !important; }
                 .fr-live-pill {
                     background: rgba(16, 185, 129, 0.16);
                     border: 1px solid rgba(52, 211, 153, 0.5);
@@ -262,7 +262,7 @@ class FRBarcodeApp {
                     <!-- APP HEADER -->
                     <div class="fr-topbar">
                         <div class="fr-brand">
-                            <div class="fr-logo-badge">FR</div>
+                            <div class="fr-logo-badge"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"><path d="M3 5v14M7 5v14M10 5v14M14 5v14M17 5v14M21 5v14"/></svg></div>
                             <div>
                                 <h2>FR BARCODE</h2>
                                 <p>Pick • Pack • Dispatch & Real-Time Insights</p>
@@ -406,7 +406,7 @@ class FRBarcodeApp {
                                     <th>Order ID</th>
                                     <th>Customer</th>
                                     <th>Date</th>
-                                    <th>Qty</th>
+                                    <th>Qty</th><th>Packed By</th>
                                     <th style="text-align:right;">Quick Action</th>
                                 </tr>
                             </thead>
@@ -549,7 +549,7 @@ class FRBarcodeApp {
                                                 <th>SKU / Item Code</th>
                                                 <th>Item Name</th>
                                                 <th>Warehouse</th>
-                                                <th>Qty</th>
+                                                <th>Qty</th><th>Packed By</th>
                                             </tr>
                                         </thead>
                                         <tbody>${sku_rows}</tbody>
@@ -596,7 +596,7 @@ class FRBarcodeApp {
                                 <tr>
                                     <th>Pick List ID</th>
                                     <th>Orders</th>
-                                    <th>Qty</th>
+                                    <th>Qty</th><th>Packed By</th>
                                     <th>Status</th>
                                     <th>${is_active ? 'Created' : 'Completed'}</th>
                                     <th style="text-align:right;">Actions</th>
@@ -720,11 +720,11 @@ class FRBarcodeApp {
 
                 <div style="display:flex; flex-direction:column; gap:8px;">
                     <button class="fr-btn-amber" id="btn-save-handover" data-dn="${current_order.delivery_note}">
-                        🏷️ Assign & Print 4×6 Label
+                        🏷️ Assign & Print A5/A6 Slip
                     </button>
                     <button class="fr-btn-primary" id="btn-print-invoice" data-dn="${current_order.delivery_note}">
                         🧾 Print Sales Invoice
-                    </button>
+                    </button> <button class="fr-btn-pack" id="btn-mark-delivered" style="margin-left:6px;">✅ Mark as Delivered</button>
                 </div>
             </div>
         ` : `
@@ -811,16 +811,16 @@ class FRBarcodeApp {
             frappe.call({
                 method: 'warehouse_barcode.warehouse_barcode.api.assign_delivery_handover',
                 args: { delivery_note_name: dn, delivery_mode: mode, delivery_man: driver },
-                callback: () => {
-                    this.feedback(true);
-                    window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Dispatch%20Label%204x6`, '_blank');
+                callback: (r) => {
+                    this.feedback(true); if (r.message && r.message.fulfillment_status === 'Delivered') { frappe.show_alert({ message: 'Marked as Delivered', indicator: 'green' }); }
+                    window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Barcode%20Delivery%20Label`, '_blank');
                     this.load_pick_list_for_packing(this.pack_state.pick_list, false);
                     this.render_picklist_section();
                     this.render_insights_section();
                 }
             });
         });
-
+        $('#sel-del-mode').on('change', function() { $('#btn-save-handover').text($(this).val() === 'Direct Customer Handover' ? 'Mark Delivered & Print Slip' : 'Assign & Print A5/A6 Slip'); }); ws.find('#btn-mark-delivered').on('click', () => { frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.mark_as_delivered', args: { delivery_note: current_order.delivery_note, sales_order: current_order.sales_order }, callback: () => { this.feedback(true); frappe.show_alert({ message: 'Marked as Delivered', indicator: 'green' }); this.load_pick_list_for_packing(this.pack_state.pick_list, false); this.render_picklist_section(); this.render_insights_section(); } }); });
         ws.find('#btn-print-invoice').on('click', (e) => {
             const dn = $(e.currentTarget).data('dn');
             frappe.call({
@@ -958,14 +958,14 @@ class FRBarcodeApp {
                             <strong>${row.sales_order}</strong><br>
                             <small style="color:#64748b;">${row.customer_name}</small>
                         </td>
-                        <td><span class="fr-badge fr-badge-blue">${parseInt(row.total_qty)} pcs</span></td>
+                        <td><span class="fr-badge fr-badge-blue">${parseInt(row.total_qty)} pcs</span></td><td>${row.custom_packed_by || '-'}</td>
                         <td>
                             <span class="fr-badge ${row.custom_delivery_man ? 'fr-badge-green' : 'fr-badge-amber'}">
-                                ${row.custom_delivery_man ? `${row.custom_delivery_mode}: ${row.custom_delivery_man}` : 'Packed (Awaiting Driver)'}
+                                ${row.custom_delivery_man ? `${row.custom_delivery_mode}: ${row.custom_delivery_man}` : 'Packed (Awaiting Driver)'}</span> <span class="fr-badge ${row.fulfillment_status === 'Delivered' ? 'fr-badge-green' : 'fr-badge-amber'}" style="margin-left:4px;">${row.fulfillment_status || 'Packed'}
                             </span>
                         </td>
                         <td style="text-align:right; white-space:nowrap;">
-                            <button class="fr-btn-ghost ins-label-btn" data-dn="${row.name}">🏷️ 4×6</button>
+                            ${row.fulfillment_status !== 'Delivered' ? `<button class="fr-btn-pack mark-delivered-btn" data-dn="${row.name}" style="margin-right:4px;">Mark Delivered</button>` : ''}<button class="fr-btn-ghost ins-label-btn" data-dn="${row.name}">🏷️ 4×6</button>
                         </td>
                     </tr>
                 `).join('');
@@ -1000,7 +1000,7 @@ class FRBarcodeApp {
                         <div class="fr-kpi-card" style="background:linear-gradient(135deg,#0f172a,#334155);">
                             <div class="fr-kpi-val">${d.dispatched}</div>
                             <div class="fr-kpi-lbl">🚚 Dispatched</div>
-                        </div>
+                        </div> <div class="fr-kpi-card" style="background:linear-gradient(135deg,#0284c7,#0369a1);"><div class="fr-kpi-val">${d.delivered || 0}</div><div class="fr-kpi-lbl">📦 Delivered</div></div>
                     </div>
 
                     <div class="fr-table-wrap">
@@ -1009,7 +1009,7 @@ class FRBarcodeApp {
                                 <tr>
                                     <th>Tracking ID</th>
                                     <th>Order & Customer</th>
-                                    <th>Qty</th>
+                                    <th>Qty</th><th>Packed By</th>
                                     <th>Dispatch Status</th>
                                     <th style="text-align:right;">Label</th>
                                 </tr>
@@ -1026,9 +1026,9 @@ class FRBarcodeApp {
                     this.render_insights_section();
                 });
 
-                ws.find('.ins-label-btn').on('click', (e) => {
+                ws.find('.mark-delivered-btn').on('click', (e) => { const dn = $(e.currentTarget).data('dn'); frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.mark_as_delivered', args: { delivery_note: dn }, callback: () => { this.feedback(true); frappe.show_alert({ message: 'Marked as Delivered', indicator: 'green' }); this.render_insights_section(); } }); }); ws.find('.ins-label-btn').on('click', (e) => {
                     const dn = $(e.currentTarget).data('dn');
-                    window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Dispatch%20Label%204x6`, '_blank');
+                    window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Barcode%20Delivery%20Label`, '_blank');
                 });
             }
         });
