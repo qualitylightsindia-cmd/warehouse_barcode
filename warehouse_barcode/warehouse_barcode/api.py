@@ -13,7 +13,7 @@ from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
 @frappe.whitelist()
 def generate_daily_tracking_id():
 	prefix = frappe.utils.formatdate(nowdate(), "yy-MM-dd")
-	return make_autoname(f"{prefix}-.####")
+	return make_autoname(f"TRK-{prefix}-.###")
 
 
 @frappe.whitelist()
@@ -40,6 +40,35 @@ def mark_ready_to_deliver(sales_order):
 	frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", "Ready to Deliver")
 	return {"sales_order": sales_order, "custom_fulfillment_status": "Ready to Deliver"}
 
+@frappe.whitelist()
+def set_fulfillment_status(sales_order, status):
+	allowed = ("Pending", "Ready to Deliver", "Picking", "Packed", "Dispatched", "Delivered")
+	if status not in allowed:
+		frappe.throw(_("Invalid fulfillment status: {0}").format(status))
+	doc = frappe.get_doc("Sales Order", sales_order)
+	if doc.docstatus != 1:
+		frappe.throw(_("Sales Order {0} must be submitted first.").format(sales_order))
+	frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", status)
+	return {"sales_order": sales_order, "custom_fulfillment_status": status}
+
+
+@frappe.whitelist()
+def mark_as_delivered(sales_order=None, delivery_note=None):
+	updated_orders = []
+	if sales_order:
+		doc = frappe.get_doc("Sales Order", sales_order)
+		if doc.docstatus != 1:
+			frappe.throw(_("Sales Order {0} must be submitted first.").format(sales_order))
+		frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", "Delivered")
+		updated_orders.append(sales_order)
+	if delivery_note:
+		dn = frappe.get_doc("Delivery Note", delivery_note)
+		for item in dn.items:
+			if item.against_sales_order and item.against_sales_order not in updated_orders:
+				frappe.db.set_value("Sales Order", item.against_sales_order, "custom_fulfillment_status", "Delivered")
+				updated_orders.append(item.against_sales_order)
+	return {"updated_orders": updated_orders, "custom_fulfillment_status": "Delivered"}
+	
 
 @frappe.whitelist()
 def get_ready_orders():
@@ -363,6 +392,7 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 	dn.name = None
 	dn.custom_tracking_id = tracking_id
 	dn.custom_pick_list = pick_list_name
+	dn.custom_packed_by = frappe.utils.get_fullname(frappe.session.user)
 
 	try:
 		dn.insert(ignore_permissions=True)
@@ -392,14 +422,16 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 @frappe.whitelist()
 def assign_delivery_handover(delivery_note_name, delivery_mode, delivery_man=""):
 	dn = frappe.get_doc("Delivery Note", delivery_note_name)
+	target_status = "Delivered" if delivery_mode == "Direct Customer Handover" else "Dispatched"
 	frappe.db.set_value("Delivery Note", delivery_note_name, {
 		"custom_delivery_mode": delivery_mode,
 		"custom_delivery_man": delivery_man,
+		**({"custom_packed_by": frappe.utils.get_fullname(frappe.session.user)} if not dn.get("custom_packed_by") else {}),
 	})
 	for item in dn.items:
 		if item.against_sales_order:
-			frappe.db.set_value("Sales Order", item.against_sales_order, "custom_fulfillment_status", "Dispatched")
-	return {"delivery_note": delivery_note_name, "delivery_mode": delivery_mode}
+			frappe.db.set_value("Sales Order", item.against_sales_order, "custom_fulfillment_status", target_status)
+	return {"delivery_note": delivery_note_name, "delivery_mode": delivery_mode, "fulfillment_status": target_status}
 
 
 @frappe.whitelist()
@@ -433,6 +465,7 @@ def get_insights_summary(date_range="today"):
 	picking = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Picking"})
 	packed = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Packed"})
 	dispatched = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Dispatched"})
+	delivered = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Delivered"})
 	completed_picklists = frappe.db.count("Pick List", {"docstatus": 1})
 
 	recent_dispatches = frappe.get_all(
@@ -442,7 +475,7 @@ def get_insights_summary(date_range="today"):
 			"posting_date": [">=", start_date],
 			"custom_pick_list": ["is", "set"],
 		},
-		fields=["name", "customer_name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "grand_total", "total_qty"],
+		fields=["name", "customer_name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "custom_packed_by", "grand_total", "total_qty"],
 		order_by="creation desc",
 		limit_page_length=25,
 	)
@@ -455,12 +488,14 @@ def get_insights_summary(date_range="today"):
 		)
 		dn["sales_order"] = next((i.against_sales_order for i in dn_items if i.against_sales_order), "")
 		dn["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else dn.total_qty
+		dn["fulfillment_status"] = (frappe.db.get_value("Sales Order", dn["sales_order"], "custom_fulfillment_status") or "Packed") if dn["sales_order"] else "Packed"
 
 	return {
 		"to_pick": to_pick,
 		"picking": picking,
 		"packed": packed,
 		"dispatched": dispatched,
+		"delivered": delivered,
 		"completed_picklists": completed_picklists,
 		"recent_dispatches": recent_dispatches,
 	}
