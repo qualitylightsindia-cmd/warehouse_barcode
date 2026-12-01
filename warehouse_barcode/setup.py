@@ -6,7 +6,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 def after_install():
     setup_custom_fields()
     setup_workspace()
-	setup_print_formats()
+    setup_print_formats()
 
 
 def setup_custom_fields():
@@ -73,14 +73,14 @@ def setup_custom_fields():
                 "insert_after": "custom_delivery_mode",
                 "allow_on_submit": 1,
             },
-			{
-				"fieldname": "custom_packed_by",
-				"label": "Packed / Handled By",
-				"fieldtype": "Data",
-				"insert_after": "custom_delivery_man",
-				"read_only": 1,
-				"allow_on_submit": 1,
-			},
+            {
+                "fieldname": "custom_packed_by",
+                "label": "Packed / Handled By",
+                "fieldtype": "Data",
+                "insert_after": "custom_delivery_man",
+                "read_only": 1,
+                "allow_on_submit": 1,
+            },
         ],
     }
     create_custom_fields(custom_fields, update=True)
@@ -144,150 +144,150 @@ def setup_workspace():
 
 
 def setup_print_formats():
-	wave_pick_html = """<style>
-	@page { size: A5 portrait; margin: 6mm; }
-	.wpl-wrap { font-family: Arial, sans-serif; font-size: 9.5pt; color: #111; }
-	.wpl-hdr { border-bottom: 1.5px solid #111; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
-	.wpl-title { font-size: 12pt; font-weight: 700; }
-	.wpl-meta { font-size: 8.5pt; line-height: 1.3; text-align: right; }
-	.wpl-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
-	.wpl-table th, .wpl-table td { border: 1px solid #333; padding: 3px 4px; vertical-align: top; }
-	.wpl-table th { background: #f3f4f6; font-weight: 700; text-align: left; }
-	.wpl-chk { text-align: center; width: 28px; font-weight: 700; }
+    wave_pick_html = """<style>
+    @page { size: A5 portrait; margin: 6mm; }
+    .wpl-wrap { font-family: Arial, sans-serif; font-size: 9.5pt; color: #111; }
+    .wpl-hdr { border-bottom: 1.5px solid #111; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .wpl-title { font-size: 12pt; font-weight: 700; }
+    .wpl-meta { font-size: 8.5pt; line-height: 1.3; text-align: right; }
+    .wpl-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+    .wpl-table th, .wpl-table td { border: 1px solid #333; padding: 3px 4px; vertical-align: top; }
+    .wpl-table th { background: #f3f4f6; font-weight: 700; text-align: left; }
+    .wpl-chk { text-align: center; width: 28px; font-weight: 700; }
 </style>
 <div class="wpl-wrap">
-	<div class="wpl-hdr">
-		<div>
-			<div class="wpl-title">WAVE PICK LIST</div>
-			<div><strong>{{ doc.name }}</strong></div>
-		</div>
-		<div class="wpl-meta">
-			<div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.creation) }}</div>
-			<div><strong>Company:</strong> {{ doc.company or "" }}</div>
-		</div>
-	</div>
-	<table class="wpl-table">
-		<thead>
-			<tr>
-				<th>#</th>
-				<th>Zone</th>
-				<th>Warehouse</th>
-				<th>Item</th>
-				<th style="text-align:right;">Qty</th>
-				<th>Order</th>
-				<th class="wpl-chk">[ ]</th>
-			</tr>
-		</thead>
-		<tbody>
-			{% for row in doc.locations %}
-			<tr>
-				<td>{{ loop.index }}</td>
-				<td>{{ row.custom_zone or "" }}</td>
-				<td>{{ row.warehouse or "" }}</td>
-				<td>
-					<strong>{{ row.item_code }}</strong>
-					{% if row.item_name and row.item_name != row.item_code %}
-					<div style="font-size:7.5pt; color:#444;">{{ row.item_name }}</div>
-					{% endif %}
-				</td>
-				<td style="text-align:right; white-space:nowrap;">{{ row.qty }} {{ row.uom or "" }}</td>
-				<td>{{ row.sales_order or "" }}</td>
-				<td class="wpl-chk">[ ]</td>
-			</tr>
-			{% endfor %}
-		</tbody>
-	</table>
+    <div class="wpl-hdr">
+        <div>
+            <div class="wpl-title">WAVE PICK LIST</div>
+            <div><strong>{{ doc.name }}</strong></div>
+        </div>
+        <div class="wpl-meta">
+            <div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.creation) }}</div>
+            <div><strong>Company:</strong> {{ doc.company or "" }}</div>
+        </div>
+    </div>
+    <table class="wpl-table">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Zone</th>
+                <th>Warehouse</th>
+                <th>Item</th>
+                <th style="text-align:right;">Qty</th>
+                <th>Order</th>
+                <th class="wpl-chk">[ ]</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in doc.locations %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ row.custom_zone or "" }}</td>
+                <td>{{ row.warehouse or "" }}</td>
+                <td>
+                    <strong>{{ row.item_code }}</strong>
+                    {% if row.item_name and row.item_name != row.item_code %}
+                    <div style="font-size:7.5pt; color:#444;">{{ row.item_name }}</div>
+                    {% endif %}
+                </td>
+                <td style="text-align:right; white-space:nowrap;">{{ row.qty }} {{ row.uom or "" }}</td>
+                <td>{{ row.sales_order or "" }}</td>
+                <td class="wpl-chk">[ ]</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
 </div>"""
 
-	delivery_label_html = """<style>
-	@page { size: A5 portrait; margin: 6mm; }
-	.bdl-wrap { font-family: Arial, sans-serif; font-size: 9.5pt; color: #111; }
-	.bdl-hdr { border-bottom: 1.5px solid #111; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-start; }
-	.bdl-trk { font-size: 12pt; font-weight: 700; }
-	.bdl-meta { font-size: 8.5pt; text-align: right; line-height: 1.3; }
-	.bdl-box { border: 1px solid #ccc; padding: 5px 6px; margin-bottom: 6px; font-size: 8.5pt; line-height: 1.35; }
-	.bdl-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 6px; }
-	.bdl-table th, .bdl-table td { border: 1px solid #333; padding: 3px 4px; vertical-align: top; }
-	.bdl-table th { background: #f3f4f6; font-weight: 700; text-align: left; }
-	.bdl-ftr { border-top: 1px solid #333; padding-top: 5px; font-size: 8.5pt; line-height: 1.4; }
+    delivery_label_html = """<style>
+    @page { size: A5 portrait; margin: 6mm; }
+    .bdl-wrap { font-family: Arial, sans-serif; font-size: 9.5pt; color: #111; }
+    .bdl-hdr { border-bottom: 1.5px solid #111; padding-bottom: 4px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: flex-start; }
+    .bdl-trk { font-size: 12pt; font-weight: 700; }
+    .bdl-meta { font-size: 8.5pt; text-align: right; line-height: 1.3; }
+    .bdl-box { border: 1px solid #ccc; padding: 5px 6px; margin-bottom: 6px; font-size: 8.5pt; line-height: 1.35; }
+    .bdl-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 6px; }
+    .bdl-table th, .bdl-table td { border: 1px solid #333; padding: 3px 4px; vertical-align: top; }
+    .bdl-table th { background: #f3f4f6; font-weight: 700; text-align: left; }
+    .bdl-ftr { border-top: 1px solid #333; padding-top: 5px; font-size: 8.5pt; line-height: 1.4; }
 </style>
 {% set staff_name = doc.custom_packed_by or frappe.db.get_value("User", doc.modified_by, "full_name") or doc.modified_by %}
 <div class="bdl-wrap">
-	<div class="bdl-hdr">
-		<div>
-			<div style="font-size:8pt; text-transform:uppercase; color:#555;">Tracking ID</div>
-			<div class="bdl-trk">{{ doc.custom_tracking_id or doc.name }}</div>
-		</div>
-		<div class="bdl-meta">
-			<div><strong>DN:</strong> {{ doc.name }}</div>
-			<div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.posting_date) }}</div>
-		</div>
-	</div>
-	<div class="bdl-box">
-		<div><strong>Customer:</strong> {{ doc.customer_name or doc.customer }}</div>
-		{% if doc.contact_display or doc.contact_mobile %}
-		<div><strong>Contact:</strong> {{ doc.contact_display or "" }}{% if doc.contact_mobile %} ({{ doc.contact_mobile }}){% endif %}</div>
-		{% endif %}
-		{% if doc.address_display %}
-		<div><strong>Address:</strong> {{ doc.address_display | striptags }}</div>
-		{% endif %}
-	</div>
-	<table class="bdl-table">
-		<thead>
-			<tr>
-				<th style="width:26px;">#</th>
-				<th>Item</th>
-				<th style="width:70px; text-align:right;">Qty</th>
-			</tr>
-		</thead>
-		<tbody>
-			{% for item in doc.items %}
-			<tr>
-				<td>{{ loop.index }}</td>
-				<td>
-					<strong>{{ item.item_code }}</strong>
-					{% if item.item_name and item.item_name != item.item_code %}
-					<div style="font-size:7.5pt; color:#444;">{{ item.item_name }}</div>
-					{% endif %}
-				</td>
-				<td style="text-align:right; white-space:nowrap;">{{ item.qty }} {{ item.uom or "" }}</td>
-			</tr>
-			{% endfor %}
-		</tbody>
-	</table>
-	<div class="bdl-ftr">
-		<div><strong>Delivery Mode:</strong> {{ doc.custom_delivery_mode or "-" }}</div>
-		<div><strong>Driver:</strong> {{ doc.custom_delivery_man or "-" }}</div>
-		<div><strong>Packed / Handled By:</strong> {{ staff_name or "-" }}</div>
-	</div>
+    <div class="bdl-hdr">
+        <div>
+            <div style="font-size:8pt; text-transform:uppercase; color:#555;">Tracking ID</div>
+            <div class="bdl-trk">{{ doc.custom_tracking_id or doc.name }}</div>
+        </div>
+        <div class="bdl-meta">
+            <div><strong>DN:</strong> {{ doc.name }}</div>
+            <div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.posting_date) }}</div>
+        </div>
+    </div>
+    <div class="bdl-box">
+        <div><strong>Customer:</strong> {{ doc.customer_name or doc.customer }}</div>
+        {% if doc.contact_display or doc.contact_mobile %}
+        <div><strong>Contact:</strong> {{ doc.contact_display or "" }}{% if doc.contact_mobile %} ({{ doc.contact_mobile }}){% endif %}</div>
+        {% endif %}
+        {% if doc.address_display %}
+        <div><strong>Address:</strong> {{ doc.address_display | striptags }}</div>
+        {% endif %}
+    </div>
+    <table class="bdl-table">
+        <thead>
+            <tr>
+                <th style="width:26px;">#</th>
+                <th>Item</th>
+                <th style="width:70px; text-align:right;">Qty</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in doc.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>
+                    <strong>{{ item.item_code }}</strong>
+                    {% if item.item_name and item.item_name != item.item_code %}
+                    <div style="font-size:7.5pt; color:#444;">{{ item.item_name }}</div>
+                    {% endif %}
+                </td>
+                <td style="text-align:right; white-space:nowrap;">{{ item.qty }} {{ item.uom or "" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <div class="bdl-ftr">
+        <div><strong>Delivery Mode:</strong> {{ doc.custom_delivery_mode or "-" }}</div>
+        <div><strong>Driver:</strong> {{ doc.custom_delivery_man or "-" }}</div>
+        <div><strong>Packed / Handled By:</strong> {{ staff_name or "-" }}</div>
+    </div>
 </div>"""
 
-	formats = [
-		{
-			"name": "Wave Pick List",
-			"doc_type": "Pick List",
-			"html": wave_pick_html,
-		},
-		{
-			"name": "Barcode Delivery Label",
-			"doc_type": "Delivery Note",
-			"html": delivery_label_html,
-		},
-	]
+    formats = [
+        {
+            "name": "Wave Pick List",
+            "doc_type": "Pick List",
+            "html": wave_pick_html,
+        },
+        {
+            "name": "Barcode Delivery Label",
+            "doc_type": "Delivery Note",
+            "html": delivery_label_html,
+        },
+    ]
 
-	for fmt in formats:
-		if frappe.db.exists("Print Format", fmt["name"]):
-			pf = frappe.get_doc("Print Format", fmt["name"])
-		else:
-			pf = frappe.new_doc("Print Format")
-			pf.name = fmt["name"]
-		pf.doc_type = fmt["doc_type"]
-		pf.module = "Warehouse Barcode"
-		pf.custom_format = 1
-		pf.print_format_type = "Jinja"
-		pf.standard = "No"
-		pf.html = fmt["html"]
-		pf.save(ignore_permissions=True)
+    for fmt in formats:
+        if frappe.db.exists("Print Format", fmt["name"]):
+            pf = frappe.get_doc("Print Format", fmt["name"])
+        else:
+            pf = frappe.new_doc("Print Format")
+            pf.name = fmt["name"]
+        pf.doc_type = fmt["doc_type"]
+        pf.module = "Warehouse Barcode"
+        pf.custom_format = 1
+        pf.print_format_type = "Jinja"
+        pf.standard = "No"
+        pf.html = fmt["html"]
+        pf.save(ignore_permissions=True)
 
 
     frappe.db.commit()
