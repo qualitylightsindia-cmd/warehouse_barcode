@@ -126,7 +126,7 @@ def get_pick_lists_by_status(status="active", search=""):
 	pls = frappe.get_all(
 		"Pick List",
 		filters=filters,
-		fields=["name", "creation", "docstatus", "company"],
+		fields=["name", "creation", "modified", "owner", "docstatus", "company"],
 		order_by="creation desc",
 		limit_page_length=50,
 	)
@@ -150,6 +150,7 @@ def get_pick_lists_by_status(status="active", search=""):
 					"packed": False,
 					"delivery_note": None,
 				}
+			it["zone"] = it.get("custom_zone") or "ZZZ"
 			orders_map[so]["items"].append(it)
 
 		for so, odata in orders_map.items():
@@ -175,6 +176,11 @@ def get_pick_lists_by_status(status="active", search=""):
 			"docstatus": pl.docstatus,
 			"orders": list(orders_map.values()),
 			"total_items": sum(flt(i.qty) for i in items),
+			"orders_count": len(orders_map),
+			"total_qty": sum(flt(i.qty) for i in items),
+			"packed_count": sum(1 for o in orders_map.values() if o["packed"]),
+			"created_by": pl.owner,
+			"completed_on": str(pl.modified) if pl.docstatus == 1 else "",
 		})
 
 	return result
@@ -187,22 +193,22 @@ def resolve_barcode(barcode):
 		frappe.throw(_("Empty barcode."))
 
 	if frappe.db.exists("Pick List", barcode):
-		return {"type": "pick_list", "pick_list": barcode}
+		return {"type": "Pick List", "name": barcode}
 
 	item_code = frappe.db.get_value("Item Barcode", {"barcode": barcode}, "parent")
 	if item_code:
-		return {"type": "item", "item_code": item_code}
+		return {"type": "Item", "item": {"name": item_code, "item_code": item_code}}
 
 	if frappe.db.exists("Item", barcode):
-		return {"type": "item", "item_code": barcode}
+		return {"type": "Item", "item": {"name": barcode, "item_code": barcode}}
 
 	batch_item = frappe.db.get_value("Batch", barcode, "item")
 	if batch_item:
-		return {"type": "item", "item_code": batch_item, "batch_no": barcode}
+		return {"type": "Item", "item": {"name": batch_item, "item_code": batch_item}, "batch_no": barcode}
 
 	serial_item = frappe.db.get_value("Serial No", barcode, "item_code")
 	if serial_item:
-		return {"type": "item", "item_code": serial_item, "serial_no": barcode}
+		return {"type": "Item", "item": {"name": serial_item, "item_code": serial_item}, "serial_no": barcode}
 
 	frappe.throw(_("Unrecognized barcode or Pick List ID: {0}").format(barcode))
 
@@ -412,7 +418,7 @@ def create_and_get_invoice(delivery_note_name):
 
 
 @frappe.whitelist()
-def get_insights_summary(date_range="today"):
+"grand_total"\],(date_range="today"):
 	today = getdate(nowdate())
 	if date_range == "today":
 		start_date = today
@@ -436,18 +442,25 @@ def get_insights_summary(date_range="today"):
 			"posting_date": [">=", start_date],
 			"custom_pick_list": ["is", "set"],
 		},
-		fields=["name", "customer_name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "grand_total"],
+		fields=["name", "customer_name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "grand_total", "total_qty"],
 		order_by="creation desc",
 		limit_page_length=25,
 	)
 
+	for dn in recent_dispatches:
+		dn_items = frappe.get_all(
+			"Delivery Note Item",
+			filters={"parent": dn.name},
+			fields=["against_sales_order", "qty"],
+		)
+		dn["sales_order"] = next((i.against_sales_order for i in dn_items if i.against_sales_order), "")
+		dn["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else dn.total_qty
+
 	return {
-		"counts": {
-			"to_pick": to_pick,
-			"picking": picking,
-			"packed": packed,
-			"dispatched": dispatched,
-			"completed_picklists": completed_picklists,
-		},
+		"to_pick": to_pick,
+		"picking": picking,
+		"packed": packed,
+		"dispatched": dispatched,
+		"completed_picklists": completed_picklists,
 		"recent_dispatches": recent_dispatches,
-    }
+	}
