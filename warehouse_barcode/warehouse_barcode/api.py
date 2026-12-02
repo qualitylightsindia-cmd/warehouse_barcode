@@ -544,7 +544,7 @@ def get_insights_summary(date_range="today"):
 		row["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else row.total_qty
 		staff = row.get("custom_packed_by") or "Administrator"
 		staff_map[staff] = staff_map.get(staff, 0) + 1	
-	row["fulfillment_status"] = (frappe.db.get_value("Sales Order", row["sales_order"], "custom_fulfillment_status") or "Packed") if row["sales_order"] else "Packed"
+		row["fulfillment_status"] = (frappe.db.get_value("Sales Order", row["sales_order"], "custom_fulfillment_status") or "Packed") if row["sales_order"] else "Packed"
 
 	return {
 		"to_pick": to_pick,
