@@ -1132,4 +1132,100 @@ def approve_stock_reconciliation(sr_name):
 @frappe.whitelist()
 def get_low_stock_alerts():
 	return frappe.db.sql("""SELECT b.item_code, i.item_name, b.warehouse, b.actual_qty, ir.warehouse_reorder_level AS reorder_level, ir.warehouse_reorder_qty AS reorder_qty FROM `tabBin` b INNER JOIN `tabItem Reorder` ir ON ir.parent = b.item_code AND ir.warehouse = b.warehouse INNER JOIN `tabItem` i ON i.name = b.item_code WHERE i.disabled = 0 AND ir.warehouse_reorder_level > 0 AND b.actual_qty <= ir.warehouse_reorder_level ORDER BY (ir.warehouse_reorder_level - b.actual_qty) DESC LIMIT 100""", as_dict=True)
+@frappe.whitelist()
+def get_dashboard_overview():
+	total_skus = frappe.db.count("Item", {"disabled": 0, "is_stock_item": 1})
+	bin_agg = frappe.db.sql("SELECT COALESCE(SUM(actual_qty), 0), COALESCE(SUM(stock_value), 0) FROM `tabBin`")[0]
+	todays_dispatch = frappe.db.count("Delivery Note", {"docstatus": 1, "is_return": 0, "posting_date": nowdate()})
+	todays_receiving = frappe.db.count("Purchase Receipt", {"docstatus": 1, "is_return": 0, "posting_date": nowdate()})
+	pending_orders = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": ["in", ["Pending", "Ready to Deliver"]]})
+	active_picklists = frappe.db.count("Pick List", {"docstatus": 0})
+	low_stock_count = len(get_low_stock_alerts())
+	total_warehouses = frappe.db.count("Warehouse", {"is_group": 0, "disabled": 0})
+	pending_approvals_count = frappe.db.count("Stock Reconciliation", {"docstatus": 0})
+	return {"total_skus": total_skus, "total_stock_qty": flt(bin_agg[0]), "total_inventory_value": flt(bin_agg[1]), "todays_dispatch": todays_dispatch, "todays_receiving": todays_receiving, "pending_orders": pending_orders, "active_picklists": active_picklists, "low_stock_count": low_stock_count, "total_warehouses": total_warehouses, "pending_approvals_count": pending_approvals_count}
+@frappe.whitelist()
+def get_product_lookup(code):
+	code = (code or "").strip()
+	item_code = frappe.db.get_value("Item Barcode", {"barcode": code}, "parent")
+	if not item_code and frappe.db.exists("Item", code):
+		item_code = code
+	if not item_code:
+		frappe.throw(_("Item not found for code: {0}").format(code))
+	item = frappe.db.get_value("Item", item_code, ["item_code", "item_name", "image", "stock_uom", "description"], as_dict=True)
+	barcodes = frappe.get_all("Item Barcode", filters={"parent": item_code}, fields=["barcode", "barcode_type", "uom"])
+	bins = frappe.get_all("Bin", filters={"item_code": item_code}, fields=["warehouse", "actual_qty", "reserved_qty", "projected_qty", "stock_value"], order_by="actual_qty desc")
+	return {"item": item, "barcodes": barcodes, "bins": bins}
+@frappe.whitelist()
+def get_inventory_overview(warehouse="", search=""):
+	conditions = ["i.disabled = 0"]
+	params = {}
+	if warehouse:
+		conditions.append("b.warehouse = %(wh)s")
+		params["wh"] = warehouse
+	if search:
+		conditions.append("(i.name LIKE %(q)s OR i.item_name LIKE %(q)s OR EXISTS (SELECT 1 FROM `tabItem Barcode` ib WHERE ib.parent = i.name AND ib.barcode LIKE %(q)s))")
+		params["q"] = f"%{search.strip()}%"
+	where_clause = " AND ".join(conditions)
+	return frappe.db.sql(f"SELECT b.item_code, i.item_name, i.image, i.stock_uom, b.warehouse, b.actual_qty, b.reserved_qty, (b.actual_qty - b.reserved_qty) AS available_qty, b.stock_value FROM `tabBin` b JOIN `tabItem` i ON i.name = b.item_code WHERE {where_clause} ORDER BY b.actual_qty DESC LIMIT 200", params, as_dict=True)
+@frappe.whitelist()
+def get_stock_movements(warehouse="", item_code="", limit=50):
+	filters = {"is_cancelled": 0}
+	if warehouse:
+		filters["warehouse"] = warehouse
+	if item_code:
+		filters["item_code"] = item_code
+	return frappe.get_all("Stock Ledger Entry", filters=filters, fields=["posting_date", "posting_time", "voucher_type", "voucher_no", "item_code", "warehouse", "actual_qty", "qty_after_transaction"], order_by="creation desc", limit_page_length=cint(limit or 50))
+@frappe.whitelist()
+def get_replenishment_suggestions():
+	alerts = get_low_stock_alerts()
+	suggestions = []
+	for row in alerts:
+		source = frappe.get_all("Bin", filters={"item_code": row["item_code"], "warehouse": ["!=", row["warehouse"]], "actual_qty": [">", 0]}, fields=["warehouse", "actual_qty"], order_by="actual_qty desc", limit_page_length=1)
+		row_data = dict(row)
+		row_data["source_warehouse"] = source[0]["warehouse"] if source else None
+		row_data["source_qty"] = flt(source[0]["actual_qty"]) if source else 0
+		suggestions.append(row_data)
+	return suggestions
+@frappe.whitelist()
+def create_supplier_return(pr_name, items_json):
+	from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_return
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	qty_map = {}
+	for row in (items or []):
+		key = row.get("purchase_receipt_item") or row.get("name") or row.get("item_code")
+		if key:
+			qty_map[key] = abs(flt(row.get("qty") or 0))
+	ret = make_purchase_return(pr_name)
+	kept_items = []
+	for item in ret.items:
+		req_qty = qty_map.get(item.purchase_receipt_item) or qty_map.get(item.item_code)
+		if req_qty:
+			item.qty = -abs(flt(req_qty))
+			kept_items.append(item)
+	if kept_items:
+		ret.set("items", kept_items)
+	ret.insert(ignore_permissions=True)
+	ret.submit()
+	frappe.db.commit()
+	return {"return_purchase_receipt": ret.name}
+@frappe.whitelist()
+def reject_stock_reconciliation(sr_name, reason=""):
+	user_roles = frappe.get_roles(frappe.session.user)
+	if frappe.session.user != "Administrator" and not any(r in user_roles for r in ("Stock Manager", "System Manager")):
+		frappe.throw(_("Only Stock Manager or System Manager can reject Stock Reconciliation"), frappe.PermissionError)
+	if reason:
+		doc = frappe.get_doc("Stock Reconciliation", sr_name)
+		doc.add_comment("Comment", f"Rejected: {reason}")
+	frappe.delete_doc("Stock Reconciliation", sr_name, ignore_permissions=True)
+	frappe.db.commit()
+	return {"rejected": sr_name}
+@frappe.whitelist()
+def get_label_printing_items(search=""):
+	params = {}
+	search_cond = ""
+	if search:
+		search_cond = "AND (i.name LIKE %(q)s OR i.item_name LIKE %(q)s OR EXISTS (SELECT 1 FROM `tabItem Barcode` ib2 WHERE ib2.parent = i.name AND ib2.barcode LIKE %(q)s))"
+		params["q"] = f"%{search.strip()}%"
+	return frappe.db.sql(f"SELECT i.item_code, i.item_name, i.stock_uom, i.image, (SELECT ib.barcode FROM `tabItem Barcode` ib WHERE ib.parent = i.name ORDER BY ib.idx ASC LIMIT 1) AS barcode FROM `tabItem` i WHERE i.disabled = 0 AND i.is_stock_item = 1 {search_cond} ORDER BY i.item_name ASC LIMIT 50", params, as_dict=True)
 	
