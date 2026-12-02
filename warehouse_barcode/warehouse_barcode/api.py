@@ -1058,7 +1058,7 @@ def get_returnable_delivery_note(code):
 
 
 @frappe.whitelist()
-def create_sales_return(delivery_note_name, items_json, target_warehouse=""), return_condition="Good - Restock"):
+def create_sales_return(delivery_note_name, items_json, target_warehouse="", return_condition="Good - Restock"):
 	req_items = json.loads(items_json) if isinstance(items_json, str) else items_json
 	if not req_items:
 		frappe.throw(_("Please select at least one item to return."))
