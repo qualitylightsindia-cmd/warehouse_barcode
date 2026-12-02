@@ -548,19 +548,19 @@ def get_insights_summary(date_range="today"):
 packed_sos = frappe.get_all("Sales Order", filters={"docstatus": 1, "custom_picking_at": ["is", "set"], "custom_packed_at": ["is", "set"]}, fields=["custom_picking_at", "custom_packed_at"], order_by="modified desc", limit_page_length=50)
 pack_mins = [frappe.utils.time_diff_in_seconds(s.custom_packed_at, s.custom_picking_at) / 60.0 for s in packed_sos if s.custom_packed_at and s.custom_picking_at]
 pack_mins = [m for m in pack_mins if m >= 0]
-    avg_pack_mins = round(sum(pack_mins) / len(pack_mins), 1) if pack_mins else 0
-    sla_cutoff = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-4)
-    sla_breaches = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": ["in", ["Ready to Deliver", "Picking"]], "creation": ["<", sla_cutoff]})
-    low_stock_count = len(get_low_stock_alerts())
-    return {
-		"to_pick": to_pick,
-		"picking": picking,
-		"packed": packed,
-		"dispatched": dispatched,
-		"delivered": delivered,
-		"completed_picklists": completed_picklists,
-		"recent_dispatches": recent_dispatches,
-		"staff_leaderboard": sorted([{"staff": k, "count": v} for k, v in staff_map.items()], key=lambda x: x["count"], reverse=True),
+avg_pack_mins = round(sum(pack_mins) / len(pack_mins), 1) if pack_mins else 0
+sla_cutoff = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-4)
+sla_breaches = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": ["in", ["Ready to Deliver", "Picking"]], "creation": ["<", sla_cutoff]})
+low_stock_count = len(get_low_stock_alerts())
+return {
+	"to_pick": to_pick,
+	"picking": picking,
+	"packed": packed,
+	"dispatched": dispatched,
+	"delivered": delivered,
+	"completed_picklists": completed_picklists,
+	"recent_dispatches": recent_dispatches,
+	"staff_leaderboard": sorted([{"staff": k, "count": v} for k, v in staff_map.items()], key=lambda x: x["count"], reverse=True),
 	"avg_pack_mins": avg_pack_mins,
 	"sla_breaches": sla_breaches,
 	"low_stock_count": low_stock_count,
