@@ -334,7 +334,7 @@ this.damage_items = [];
         background: #fff; color: #334155; font-size: 13.5px; font-weight: 700; cursor: pointer;
       }
       .fr-subtab-btn.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
-            </style>
+            .fr-compact .fr-card { padding: 10px 12px; } .fr-sticky-scanbar { position: sticky; top: 8px; z-index: 20; } .fr-qty-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; font-size: 12px; cursor: pointer; } </style>
         `);
     }
 
@@ -754,11 +754,11 @@ this.damage_items = [];
         const ws = this.page.main.find('#pack-workspace');
 
         const scanner_bar = `
-            <div class="fr-scanner-bar" id="scanner-box">
+            <div class="fr-scanner-bar fr-sticky-scanbar" id="scanner-box">
                 <span style="font-size:18px;">🔫</span>
                 <input type="text" id="scanner-input" class="fr-input"
                     placeholder="${this.pack_state ? 'Scan Item Barcode (or enter another PL-... ID)...' : 'Scan or enter Pick List ID (e.g. PL-00001)...'}" />
-                <button class="fr-btn-primary" id="btn-submit-scan">Load</button>
+                <button class="fr-btn-primary" id="btn-submit-scan">Load</button> ${this.settings.enable_qty_multiplier ? '<button class="fr-qty-chip" data-mult="5">+5</button><button class="fr-qty-chip" data-mult="10">+10</button>' : ''} ${(this.settings.enable_undo_scan && this.last_scan) ? '<button class="fr-btn-ghost" id="btn-undo-scan">↩️ Undo Last Scan</button>' : ''}
                 <button class="fr-btn-ghost" id="btn-cam">📷</button>
             </div>
         `;
@@ -818,7 +818,7 @@ this.damage_items = [];
                 <input type="text" id="inp-del-man" class="form-control" style="border-radius:10px; margin-bottom:10px;"
                     placeholder="Driver Name..." value="${current_order.delivery_man === 'Counter Handover' ? '' : (current_order.delivery_man || '')}">
 
-                <div style="display:flex; flex-direction:column; gap:8px;">
+                ${this.settings.enable_courier_awb ? `<label style="font-size:11.5px; font-weight:700;">Courier Name</label><input type="text" id="inp-courier-name" class="form-control" style="border-radius:10px; margin-bottom:8px;" placeholder="Courier Name..." value="${current_order.courier_name || ''}"><label style="font-size:11.5px; font-weight:700;">AWB / Tracking No</label><input type="text" id="inp-awb-no" class="form-control" style="border-radius:10px; margin-bottom:8px;" placeholder="AWB Number..." value="${current_order.awb_no || ''}">` : ''} <label style="font-size:11.5px; font-weight:700;">Print Format</label><select id="sel-print-size" class="form-control" style="border-radius:10px; font-weight:600; margin-bottom:10px;"><option value="A5/A6" ${(this.print_size || this.settings.default_print_size) === 'A5/A6' ? 'selected' : ''}>A5/A6 (Barcode Delivery Label)</option><option value="Thermal 4x6" ${(this.print_size || this.settings.default_print_size) === 'Thermal 4x6' ? 'selected' : ''}>Thermal 4x6 (Dispatch Label 4x6)</option></select> <div style="display:flex; flex-direction:column; gap:8px;"> ${this.settings.enable_whatsapp_share ? '<button class="fr-btn-ghost" id="btn-wa-share">📲 Share Tracking</button>' : ''}
                     <button class="fr-btn-amber" id="btn-save-handover" data-dn="${current_order.delivery_note}">
                         🏷️ Assign & Print A5/A6 Slip
                     </button>
@@ -857,7 +857,7 @@ this.damage_items = [];
             <div class="fr-pack-grid">
                 <div class="fr-pack-col">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                        <span class="fr-badge fr-badge-amber">PICK LIST: ${st.pick_list}</span>
+                        <span class="fr-badge fr-badge-amber">PICK LIST: ${st.pick_list}</span><span style="font-size:12px; font-weight:700; color:#475569;">Packed ${st.orders.filter(o => o.packed).length} / ${st.orders.length} Orders</span>${st.orders.some(o => o.packed) ? '<button class="fr-btn-ghost" id="btn-print-all-labels" style="padding:4px 9px;">🖨️ Print All Labels</button>' : ''}
                         <button class="fr-btn-ghost" id="btn-clear-pack" style="padding:4px 9px;">Clear</button>
                     </div>
                     <div style="font-size:11px; font-weight:800; color:#64748b; text-transform:uppercase; margin-bottom:8px;">
@@ -890,7 +890,7 @@ this.damage_items = [];
 
         this.bind_pack_bar_events(ws);
 
-        ws.find('.fr-order-pill').on('click', (e) => {
+        ws.find('.fr-qty-chip').on('click', (e) => { const mult = parseInt($(e.currentTarget).data('mult'), 10); const inp = ws.find('#scanner-input').val().trim(); if (inp) { ws.find('#scanner-input').val(''); this.on_barcode(`${mult}*${inp.replace(/^\d+\*/, '')}`); } else if (current_order && !current_order.packed) { const nextItem = current_order.items.find(i => i.scanned_qty < i.required_qty); if (nextItem) this.verify_scanned_item(nextItem.item_code, mult); } }); ws.find('#btn-undo-scan').on('click', () => { if (!this.last_scan || !this.pack_state) return; const o = this.pack_state.orders[this.last_scan.order_idx]; if (o && !o.packed) { const ln = o.items.find(i => i.item_code === this.last_scan.item_code); if (ln) ln.scanned_qty = Math.max(0, ln.scanned_qty - this.last_scan.qty); } this.last_scan = null; this.render_pack_section(); }); ws.find('#btn-print-all-labels').on('click', () => { const fmt = (this.print_size || this.settings.default_print_size) === 'Thermal 4x6' ? 'Dispatch Label 4x6' : 'Barcode Delivery Label'; st.orders.filter(o => o.packed && o.delivery_note).forEach(o => { window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(o.delivery_note)}&format=${encodeURIComponent(fmt)}&no_letterhead=0`, '_blank'); }); }); ws.find('#sel-print-size').on('change', (e) => { this.print_size = $(e.currentTarget).val(); }); ws.find('#btn-wa-share').on('click', () => { const msg = `Order ${current_order.sales_order} packed! Tracking ID: ${current_order.tracking_id || ''}${current_order.awb_no ? ' | AWB: ' + current_order.awb_no : ''}`; window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank'); }); ws.find('.fr-order-pill').on('click', (e) => {
             this.active_order_idx = parseInt($(e.currentTarget).data('idx'));
             this.render_pack_section();
         });
@@ -910,7 +910,7 @@ this.damage_items = [];
             }
             frappe.call({
                 method: 'warehouse_barcode.warehouse_barcode.api.assign_delivery_handover',
-                args: { delivery_note_name: dn, delivery_mode: mode, delivery_man: driver },
+                args: { delivery_note_name: dn, delivery_mode: mode, delivery_man: driver, courier_name: (ws.find('#inp-courier-name').val() || '').trim(), awb_no: (ws.find('#inp-awb-no').val() || '').trim() },
                 callback: (r) => {
                     this.feedback(true); if (r.message && r.message.fulfillment_status === 'Delivered') { frappe.show_alert({ message: 'Marked as Delivered', indicator: 'green' }); }
                     window.open(`/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn)}&trigger_print=1&format=Barcode%20Delivery%20Label`, '_blank');
@@ -951,10 +951,10 @@ this.damage_items = [];
         });
     }
 
-    on_barcode(code) {
+    on_barcode(code) { let qty = 1; let actualCode = code; if (this.settings.enable_qty_multiplier) { const m = String(code).match(/^(\d+)\*(.+)$/); if (m) { qty = parseInt(m[1], 10) || 1; actualCode = m[2].trim(); } }
         frappe.call({
             method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
-            args: { barcode: code },
+            args: { barcode: actualCode },
             callback: (r) => {
                 const res = r.message;
                 if (res.type === 'Pick List') {
@@ -962,7 +962,7 @@ this.damage_items = [];
                     return;
                 }
                 if (this.pack_state && res.item) {
-                    this.verify_scanned_item(res.item.name);
+                    this.verify_scanned_item(res.item.name, qty);
                 } else {
                     this.feedback(false);
                     frappe.show_alert({ message: 'Scan or enter a Pick List ID first.', indicator: 'orange' });
@@ -991,7 +991,7 @@ this.damage_items = [];
         });
     }
 
-    verify_scanned_item(item_code) {
+    verify_scanned_item(item_code, qty = 1) {
         const order = this.pack_state.orders[this.active_order_idx];
         if (order.packed) {
             this.feedback(false);
@@ -1006,7 +1006,7 @@ this.damage_items = [];
             return;
         }
 
-        line.scanned_qty += 1;
+        const added = Math.min(qty, line.required_qty - line.scanned_qty); line.scanned_qty += added; this.last_scan = { order_idx: this.active_order_idx, item_code, qty: added };
         this.feedback(true);
         this.render_pack_section();
 
@@ -1024,7 +1024,7 @@ this.damage_items = [];
                     this.is_finalizing = false;
                     this.feedback(true);
                     frappe.show_alert({ message: `Packed! Tracking: ${r.message.tracking_id}`, indicator: 'green' });
-                    this.load_pick_list_for_packing(this.pack_state.pick_list, false);
+                    if (this.settings.enable_auto_advance) { const next_unpacked = this.pack_state.orders.findIndex((o, idx) => idx !== this.active_order_idx && !o.packed); if (next_unpacked >= 0) { this.active_order_idx = next_unpacked; this.render_pack_section(); } } this.load_pick_list_for_packing(this.pack_state.pick_list, false);
                     this.render_picklist_section();
                     this.render_insights_section();
                 },
@@ -1071,7 +1071,7 @@ this.damage_items = [];
                 `).join('');
 
                 ws.html(`
-                    <div class="fr-header-row">
+                    ${(this.settings.enable_staff_leaderboard && d.staff_leaderboard && d.staff_leaderboard.length) ? `<div class="fr-card" style="margin-bottom:14px;"><h4>🏆 Staff Leaderboard</h4>${d.staff_leaderboard.map(s => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f1f5f9;"><span>${s.staff || s.name || s.user || '-'}</span><strong>${s.packed_count || s.count || 0}</strong></div>`).join('')}</div>` : ''} <div class="fr-header-row">
                         <div>
                             <h3 class="fr-title">📊 Fulfillment Insights</h3>
                             <p class="fr-subtitle">Live warehouse pipeline & daily dispatch performance</p>
@@ -1788,7 +1788,7 @@ this.damage_items = [];
     });
   }
 
-  render_adjustment_view() {
+  render_adjustment_view() { if (!this.blind_count_toggled) { this.blind_count = !!this.settings.enable_blind_count_default; }
     const container = this.page.main.find('#fr-adjustment-view');
     container.html(`
       <div class="fr-card">
@@ -2155,7 +2155,7 @@ this.damage_items = [];
     });
   }
 
-  show_sales_order_modal(sales_order) { frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.get_sales_order_details', args: { sales_order }, freeze: true, callback: (r) => { const data = r.message; if (!data || !data.sales_order) { frappe.msgprint('Sales Order not found'); return; } const so = data.sales_order; const items = data.items || []; const pick_lists = data.pick_lists || []; const delivery_notes = data.delivery_notes || []; const sales_invoices = data.sales_invoices || []; const esc = (v) => frappe.utils.escape_html(v == null ? '' : String(v)); const fmt = (v) => format_currency(v || 0); const items_html = items.map(it => `<tr><td><strong>${esc(it.item_code)}</strong></td><td>${esc(it.item_name)}</td><td>${esc(it.sku || '-')}</td><td>${it.qty || 0}</td><td>${it.picked_qty || 0}</td><td>${it.delivered_qty || 0}</td><td>${esc(it.warehouse || '-')}</td><td>${fmt(it.amount)}</td></tr>`).join(''); const pl_html = pick_lists.length ? pick_lists.map(pl => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e2e8f0;"><div><strong>${esc(pl.name)}</strong> <span class="badge" style="margin-left:6px;">${pl.docstatus === 1 ? 'Submitted' : 'Draft'}</span></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Pick%20List&name=${encodeURIComponent(pl.name)}&trigger_print=1&format=Wave%20Pick%20List">Print Wave Pick List</a></div>`).join('') : '<p class="text-muted">No Pick Lists linked.</p>'; const dn_html = delivery_notes.length ? delivery_notes.map(dn => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(dn.name)}</strong> <small style="color:#475569;">| Tracking: ${esc(dn.custom_tracking_id || '-')} | Mode: ${esc(dn.custom_delivery_mode || '-')} | Driver: ${esc(dn.custom_delivery_man || '-')} | Packed By: ${esc(dn.custom_packed_by || '-')}</small></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn.name)}&trigger_print=1&format=Barcode%20Delivery%20Label">Print A5/A6 Slip</a></div>`).join('') : '<p class="text-muted">No Delivery Notes linked.</p>'; let inv_html = ''; if (sales_invoices.length > 0) { inv_html = sales_invoices.map(inv => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(inv.name)}</strong> | Date: ${esc(inv.posting_date || '-')} | Total: ${fmt(inv.grand_total)} | Status: <strong>${esc(inv.status || '-')}</strong> | Outstanding: ${fmt(inv.outstanding_amount)}</div><div style="display:flex;gap:6px;"><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-invoice/${encodeURIComponent(inv.name)}">Open Invoice</a><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(inv.name)}&trigger_print=1">Print Invoice</a></div></div>`).join(''); } else if (delivery_notes.length > 0) { inv_html = `<button type="button" class="btn btn-sm btn-primary so-create-inv-btn" data-dn="${esc(delivery_notes[0].name)}">Create &amp; Print Sales Invoice</button>`; } else { inv_html = '<p class="text-muted">No Sales Invoices or Delivery Notes yet.</p>'; } const html = `<div style="font-size:13px;"><div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:14px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;"><div><strong style="font-size:15px;">${esc(so.customer_name || so.customer)}</strong></div><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-order/${encodeURIComponent(so.name)}">Open in ERPNext</a></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;"><div><span class="text-muted">Order Date:</span> <strong>${esc(so.transaction_date || '-')}</strong></div><div><span class="text-muted">Delivery Date:</span> <strong>${esc(so.delivery_date || '-')}</strong></div><div><span class="text-muted">ERPNext Status:</span> <strong>${esc(so.status || '-')}</strong></div><div><span class="text-muted">Fulfillment:</span> <strong>${esc(so.fulfillment_status || '-')}</strong></div><div><span class="text-muted">% Picked:</span> <strong>${Math.round(so.per_picked || 0)}%</strong></div><div><span class="text-muted">% Delivered:</span> <strong>${Math.round(so.per_delivered || 0)}%</strong></div><div><span class="text-muted">% Billed:</span> <strong>${Math.round(so.per_billed || 0)}%</strong></div><div><span class="text-muted">Grand Total:</span> <strong>${fmt(so.grand_total)}</strong></div></div></div><h5 style="font-weight:700;margin:12px 0 6px;">Items</h5><div style="overflow-x:auto;margin-bottom:14px;"><table class="table table-bordered table-condensed" style="margin-bottom:0;"><thead><tr><th>Item Code</th><th>Item Name</th><th>SKU/Barcode</th><th>Qty</th><th>Picked</th><th>Delivered</th><th>Warehouse</th><th>Amount</th></tr></thead><tbody>${items_html || '<tr><td colspan="8" class="text-center text-muted">No items</td></tr>'}</tbody></table></div><h5 style="font-weight:700;margin:12px 0 6px;">Pick Lists</h5><div style="margin-bottom:14px;">${pl_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Delivery Notes</h5><div style="margin-bottom:14px;">${dn_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Sales Invoices (Billing)</h5><div>${inv_html}</div></div>`; const d = new frappe.ui.Dialog({ title: `Sales Order: ${sales_order}`, size: 'large', fields: [{ fieldtype: 'HTML', fieldname: 'so_html' }] }); d.fields_dict.so_html.$wrapper.html(html); d.fields_dict.so_html.$wrapper.find('.so-create-inv-btn').on('click', (ev) => { const dn_name = $(ev.currentTarget).attr('data-dn'); frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.create_and_get_invoice', args: { delivery_note_name: dn_name }, freeze: true, callback: (res) => { if (res.message) { window.open(`/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(res.message)}&trigger_print=1`); d.hide(); this.show_sales_order_modal(sales_order); } } }); }); d.show(); } }); } render_bin_labels(body) {
+  show_sales_order_modal(sales_order) { frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.get_sales_order_details', args: { sales_order }, freeze: true, callback: (r) => { const data = r.message; if (!data || !data.sales_order) { frappe.msgprint('Sales Order not found'); return; } const so = data.sales_order; const items = data.items || []; const pick_lists = data.pick_lists || []; const delivery_notes = data.delivery_notes || []; const sales_invoices = data.sales_invoices || []; const esc = (v) => frappe.utils.escape_html(v == null ? '' : String(v)); const fmt = (v) => format_currency(v || 0); const items_html = items.map(it => `<tr><td><strong>${esc(it.item_code)}</strong></td><td>${esc(it.item_name)}</td><td>${esc(it.sku || '-')}</td><td>${it.qty || 0}</td><td>${it.picked_qty || 0}</td><td>${it.delivered_qty || 0}</td><td>${esc(it.warehouse || '-')}</td><td>${fmt(it.amount)}</td></tr>`).join(''); const pl_html = pick_lists.length ? pick_lists.map(pl => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e2e8f0;"><div><strong>${esc(pl.name)}</strong> <span class="badge" style="margin-left:6px;">${pl.docstatus === 1 ? 'Submitted' : 'Draft'}</span></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Pick%20List&name=${encodeURIComponent(pl.name)}&trigger_print=1&format=Wave%20Pick%20List">Print Wave Pick List</a></div>`).join('') : '<p class="text-muted">No Pick Lists linked.</p>'; const dn_html = delivery_notes.length ? delivery_notes.map(dn => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(dn.name)}</strong> <small style="color:#475569;">| Tracking: ${esc(dn.custom_tracking_id || '-')} | Mode: ${esc(dn.custom_delivery_mode || '-')} | Driver: ${esc(dn.custom_delivery_man || '-')} | Packed By: ${esc(dn.custom_packed_by || '-')}</small></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn.name)}&trigger_print=1&format=Barcode%20Delivery%20Label">Print A5/A6 Slip</a></div>`).join('') : '<p class="text-muted">No Delivery Notes linked.</p>'; let inv_html = ''; if (sales_invoices.length > 0) { inv_html = sales_invoices.map(inv => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(inv.name)}</strong> | Date: ${esc(inv.posting_date || '-')} | Total: ${fmt(inv.grand_total)} | Status: <strong>${esc(inv.status || '-')}</strong> | Outstanding: ${fmt(inv.outstanding_amount)}</div><div style="display:flex;gap:6px;"><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-invoice/${encodeURIComponent(inv.name)}">Open Invoice</a><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(inv.name)}&trigger_print=1">Print Invoice</a></div></div>`).join(''); } else if (delivery_notes.length > 0) { inv_html = `<button type="button" class="btn btn-sm btn-primary so-create-inv-btn" data-dn="${esc(delivery_notes[0].name)}">Create &amp; Print Sales Invoice</button>`; } else { inv_html = '<p class="text-muted">No Sales Invoices or Delivery Notes yet.</p>'; } const html = `<div style="font-size:13px;"><div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:14px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;"><div><strong style="font-size:15px;">${esc(so.customer_name || so.customer)}</strong></div><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-order/${encodeURIComponent(so.name)}">Open in ERPNext</a></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;"><div><span class="text-muted">Order Date:</span> <strong>${esc(so.transaction_date || '-')}</strong></div><div><span class="text-muted">Delivery Date:</span> <strong>${esc(so.delivery_date || '-')}</strong></div><div><span class="text-muted">ERPNext Status:</span> <strong>${esc(so.status || '-')}</strong></div><div><span class="text-muted">Fulfillment:</span> <strong>${esc(so.fulfillment_status || '-')}</strong></div><div><span class="text-muted">% Picked:</span> <strong>${Math.round(so.per_picked || 0)}%</strong></div><div><span class="text-muted">% Delivered:</span> <strong>${Math.round(so.per_delivered || 0)}%</strong></div><div><span class="text-muted">% Billed:</span> <strong>${Math.round(so.per_billed || 0)}%</strong></div><div><span class="text-muted">Grand Total:</span> <strong>${fmt(so.grand_total)}</strong></div></div></div><h5 style="font-weight:700;margin:12px 0 6px;">Items</h5><div style="overflow-x:auto;margin-bottom:14px;"><table class="table table-bordered table-condensed" style="margin-bottom:0;"><thead><tr><th>Item Code</th><th>Item Name</th><th>SKU/Barcode</th><th>Qty</th><th>Picked</th><th>Delivered</th><th>Warehouse</th><th>Amount</th></tr></thead><tbody>${items_html || '<tr><td colspan="8" class="text-center text-muted">No items</td></tr>'}</tbody></table></div><h5 style="font-weight:700;margin:12px 0 6px;">Pick Lists</h5><div style="margin-bottom:14px;">${pl_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Delivery Notes</h5><div style="margin-bottom:14px;">${dn_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Sales Invoices (Billing)</h5><div>${inv_html}</div></div>`; const d = new frappe.ui.Dialog({ title: `Sales Order: ${sales_order}`, size: 'large', fields: [{ fieldtype: 'HTML', fieldname: 'so_html' }] }); d.fields_dict.so_html.$wrapper.html(html); d.fields_dict.so_html.$wrapper.find('.so-create-inv-btn').on('click', (ev) => { const dn_name = $(ev.currentTarget).attr('data-dn'); frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.create_and_get_invoice', args: { delivery_note_name: dn_name }, freeze: true, callback: (res) => { if (res.message) { window.open(`/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(res.message)}&trigger_print=1`); d.hide(); this.show_sales_order_modal(sales_order); } } }); }); if (this.settings.enable_whatsapp_share) { d.$wrapper.find('.modal-footer').prepend($('<button class="btn btn-default btn-sm">📲 Share Tracking</button>').on('click', () => { const msg = 'Order ' + sales_order + ' Tracking: ' + (r.message && r.message.tracking_id ? r.message.tracking_id : ''); window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); })); } d.show();; } }); } render_bin_labels(body) {
     const render_list = (whs) => {
       const rows = (whs || []).map(wh => `
         <tr>
