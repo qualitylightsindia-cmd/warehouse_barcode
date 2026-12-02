@@ -27,7 +27,7 @@ this.transfer_items = [];
 this.count_items = [];
 this.blind_count = false;
 this.damage_items = [];
-        this.settings = { enable_dispatch: true, enable_receipt: true, enable_adjustment: true, enable_returns: true, enable_qty_multiplier: true, enable_auto_advance: true, enable_undo_scan: true, enable_blind_count_default: false, enable_manager_only_adjustments: false, enable_courier_awb: true, enable_whatsapp_share: true, enable_staff_leaderboard: true, default_print_size: 'A5/A6', enable_compact_mode: false };
+        this.settings = { enable_dispatch: true, enable_receipt: true, enable_adjustment: true, enable_returns: true, enable_qty_multiplier: true, enable_auto_advance: true, enable_undo_scan: true, enable_blind_count_default: false, enable_manager_only_adjustments: false, enable_courier_awb: true, enable_whatsapp_share: true, enable_staff_leaderboard: true, default_print_size: 'A5/A6', enable_compact_mode: false , enable_sound: true, enable_handheld_mode: false, enable_short_pick: true, enable_batch_serial: true, enable_box_weight: true, enable_manager_approval_queue: true, enable_credit_note_button: true, enable_sla_tracking: true, enable_low_stock_alerts: true, enable_cod_tracking: true, assigned_warehouses: ''};
         this.is_admin = false;
         this.print_size = 'A5/A6';
         this.last_scan = null;
@@ -199,7 +199,9 @@ this.damage_items = [];
                     border-radius: 10px; padding: 8px 12px; font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap;
                 }
                 .fr-btn-ghost.active { background: #0f172a; color: #fff; border-color: #0f172a; }
-
+                .fr-handheld .fr-btn-primary, .fr-handheld .fr-btn-pack, .fr-handheld .fr-btn-ghost { padding: 14px 18px; font-size: 15px; }
+                .fr-lb-row { display:flex; justify-content:space-between; align-items:center; padding: 12px 16px; border-bottom: 1px solid #f1f5f9; }
+                
                 .fr-badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; }
                 .fr-badge-amber { background: #fef3c7; color: #92400e; }
                 .fr-badge-green { background: #d1fae5; color: #065f46; }
@@ -351,7 +353,7 @@ this.damage_items = [];
                                 <p>Pick • Pack • Dispatch & Real-Time Insights</p>
                             </div>
                         </div>
-                        <span id="fr-admin-settings-slot"></span>
+                        <span id="fr-admin-settings-slot"></span> <button type="button" id="btn-sound-toggle" class="fr-btn-ghost" style="padding:4px 10px;border-radius:999px;font-size:13px;" title="Toggle Sound">${this.settings.enable_sound ? '🔊' : '🔇'}</button>
                         <div class="fr-live-pill">🟢 SCANNER ONLINE</div>
             <div id="fr-mode-switcher" class="fr-mode-switcher" style="display:none;margin-top:12px;">
               <button type="button" class="fr-mode-pill" data-mode="home">← All Modes</button>
@@ -407,6 +409,10 @@ this.damage_items = [];
       const mode = $(e.currentTarget).data('mode');
       this.switch_mode(mode);
     });
+                this.page.main.find('#btn-sound-toggle').on('click', (e) => {
+                        this.settings.enable_sound = !this.settings.enable_sound;
+                        $(e.currentTarget).text(this.settings.enable_sound ? '🔊' : '🔇');
+                });
     }
 
     bind_events() { this.page.main.on('click', '.so-detail-link', (e) => { e.stopPropagation(); e.preventDefault(); const so = $(e.currentTarget).attr('data-so'); if (so) this.show_sales_order_modal(so); }); this.page.main.on('click', '#so-lookup-btn', () => { const so = ($('#so-lookup-input').val() || '').trim(); if (!so) { frappe.show_alert({ message: 'Enter a Sales Order number', indicator: 'orange' }); return; } this.show_sales_order_modal(so); }); this.page.main.on('keypress', '#so-lookup-input', (e) => { if (e.which === 13) { e.preventDefault(); $('#so-lookup-btn').trigger('click'); } });
@@ -430,7 +436,7 @@ this.damage_items = [];
             setTimeout(() => box.removeClass('flash-ok flash-err'), 500);
         }
         try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            if (!this.settings.enable_sound) return; const ctx = new (window.AudioContext || window.webkitAudioContext)();
             const osc = ctx.createOscillator();
             osc.type = ok ? 'sine' : 'sawtooth';
             osc.frequency.setValueAtTime(ok ? 980 : 185, ctx.currentTime);
@@ -979,7 +985,7 @@ this.damage_items = [];
             callback: (r) => {
                 if (!r.message || !r.message.orders) return;
                 this.feedback(true);
-                this.pack_state = r.message;
+                this.pack_state = r.message; try { const raw = localStorage.getItem(`fr_pack_cache_${this.pack_state.pick_list}`); if (raw) { const cache = JSON.parse(raw); this.pack_state.orders.forEach(o => { if (!o.packed && cache[o.sales_order]) { o.items.forEach(i => { if (cache[o.sales_order][i.item_code]) i.scanned_qty = Math.min(i.required_qty, cache[o.sales_order][i.item_code]); }); } }); } } catch (e) {}
                 const first_unpacked = this.pack_state.orders.findIndex(o => !o.packed);
                 this.active_order_idx = first_unpacked >= 0 ? first_unpacked : 0;
                 this.render_pack_section();
@@ -1006,7 +1012,7 @@ this.damage_items = [];
             return;
         }
 
-        const added = Math.min(qty, line.required_qty - line.scanned_qty); line.scanned_qty += added; this.last_scan = { order_idx: this.active_order_idx, item_code, qty: added };
+        const added = Math.min(qty, line.required_qty - line.scanned_qty); line.scanned_qty += added; this.last_scan = { order_idx: this.active_order_idx, item_code, qty: added }; try { const cache = {}; this.pack_state.orders.forEach(o => { cache[o.sales_order] = {}; o.items.forEach(i => { if (i.scanned_qty > 0) cache[o.sales_order][i.item_code] = i.scanned_qty; }); }); localStorage.setItem(`fr_pack_cache_${this.pack_state.pick_list}`, JSON.stringify(cache)); } catch (e) {}
         this.feedback(true);
         this.render_pack_section();
 
@@ -1021,7 +1027,7 @@ this.damage_items = [];
                     scanned_items_json: JSON.stringify(order.items)
                 },
                 callback: (r) => {
-                    this.is_finalizing = false;
+                    this.is_finalizing = false; try { localStorage.removeItem(`fr_pack_cache_${this.pack_state.pick_list}`); } catch (e) {}
                     this.feedback(true);
                     frappe.show_alert({ message: `Packed! Tracking: ${r.message.tracking_id}`, indicator: 'green' });
                     if (this.settings.enable_auto_advance) { const next_unpacked = this.pack_state.orders.findIndex((o, idx) => idx !== this.active_order_idx && !o.packed); if (next_unpacked >= 0) { this.active_order_idx = next_unpacked; this.render_pack_section(); } } this.load_pick_list_for_packing(this.pack_state.pick_list, false);
@@ -1071,7 +1077,7 @@ this.damage_items = [];
                 `).join('');
 
                 ws.html(`
-                    ${(this.settings.enable_staff_leaderboard && d.staff_leaderboard && d.staff_leaderboard.length) ? `<div class="fr-card" style="margin-bottom:14px;"><h4>🏆 Staff Leaderboard</h4>${d.staff_leaderboard.map(s => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f1f5f9;"><span>${s.staff || s.name || s.user || '-'}</span><strong>${s.packed_count || s.count || 0}</strong></div>`).join('')}</div>` : ''} <div class="fr-header-row">
+                    ${(this.settings.enable_staff_leaderboard && d.staff_leaderboard && d.staff_leaderboard.length) ? `<div class="fr-card" style="margin-bottom:14px;"><h4>🏆 Staff Leaderboard</h4>${d.staff_leaderboard.map(s => `<div class="fr-lb-row" style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f1f5f9;"><span>${s.staff || s.name || s.user || '-'}</span><strong>${s.packed_count || s.count || 0}</strong></div>`).join('')}</div>` : ''} <div class="fr-header-row">
                         <div>
                             <h3 class="fr-title">📊 Fulfillment Insights</h3>
                             <p class="fr-subtitle">Live warehouse pipeline & daily dispatch performance</p>
@@ -1101,7 +1107,7 @@ this.damage_items = [];
                             <div class="fr-kpi-val">${d.dispatched}</div>
                             <div class="fr-kpi-lbl">🚚 Dispatched</div>
                         </div> <div class="fr-kpi-card" style="background:linear-gradient(135deg,#0284c7,#0369a1);"><div class="fr-kpi-val">${d.delivered || 0}</div><div class="fr-kpi-lbl">📦 Delivered</div></div>
-                    </div>
+                    </div> ${this.settings.enable_sla_tracking ? `<div class="fr-kpi-card" style="background:linear-gradient(135deg,#0f766e,#14b8a6);"><div class="fr-kpi-val">${d.avg_pack_mins || 0}m</div><div class="fr-kpi-lbl">⏱️ Avg Pack: ${d.avg_pack_mins || 0}m</div></div><div class="fr-kpi-card" style="background:linear-gradient(135deg,#b91c1c,#ef4444);"><div class="fr-kpi-val">${d.sla_breaches || 0}</div><div class="fr-kpi-lbl">🚨 SLA Breaches: ${d.sla_breaches || 0}</div></div>` : ''}${this.settings.enable_low_stock_alerts ? `<div class="fr-kpi-card" style="background:linear-gradient(135deg,#b45309,#f59e0b);"><div class="fr-kpi-val">${d.low_stock_count || 0}</div><div class="fr-kpi-lbl">⚠️ Low Stock Items: ${d.low_stock_count || 0}</div></div>` : ''}
 
                     <div class="fr-table-wrap">
                         <table class="fr-table">
@@ -1145,7 +1151,7 @@ this.damage_items = [];
                         : (frappe.session.user === 'Administrator' || (frappe.user_roles || []).includes('System Manager'));
                     this.print_size = this.settings.default_print_size || 'A5/A6';
                     this.blind_count_toggled = !!this.settings.enable_blind_count_default;
-                    $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode);
+                    $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode); $('.fr-shell').toggleClass('fr-handheld', !!this.settings.enable_handheld_mode);
                     if (this.is_admin) {
                         $('#fr-admin-settings-slot').html('<button id="btn-admin-settings" class="fr-btn-ghost" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);margin-right:8px;">⚙️ Settings</button>');
                         $('#btn-admin-settings').on('click', () => this.open_settings_modal());
@@ -1174,7 +1180,7 @@ this.damage_items = [];
                 { fieldname: 'enable_courier_awb', label: 'Enable Courier AWB', fieldtype: 'Check', default: s.enable_courier_awb ? 1 : 0 },
                 { fieldname: 'enable_whatsapp_share', label: 'Enable WhatsApp Share', fieldtype: 'Check', default: s.enable_whatsapp_share ? 1 : 0 },
                 { fieldname: 'enable_staff_leaderboard', label: 'Enable Staff Leaderboard', fieldtype: 'Check', default: s.enable_staff_leaderboard ? 1 : 0 },
-                { fieldname: 'enable_compact_mode', label: 'Enable Compact Mode', fieldtype: 'Check', default: s.enable_compact_mode ? 1 : 0 },
+                { fieldname: 'enable_compact_mode', label: 'Enable Compact Mode', fieldtype: 'Check', default: s.enable_compact_mode ? 1 : 0 }, { fieldname: 'enable_sound', label: 'Enable Sound', fieldtype: 'Check', default: s.enable_sound ? 1 : 0 }, { fieldname: 'enable_handheld_mode', label: 'Enable Handheld Mode', fieldtype: 'Check', default: s.enable_handheld_mode ? 1 : 0 }, { fieldname: 'enable_short_pick', label: 'Enable Short Pick', fieldtype: 'Check', default: s.enable_short_pick ? 1 : 0 }, { fieldname: 'enable_batch_serial', label: 'Enable Batch/Serial', fieldtype: 'Check', default: s.enable_batch_serial ? 1 : 0 }, { fieldname: 'enable_box_weight', label: 'Enable Box Weight', fieldtype: 'Check', default: s.enable_box_weight ? 1 : 0 }, { fieldname: 'enable_manager_approval_queue', label: 'Enable Manager Approval Queue', fieldtype: 'Check', default: s.enable_manager_approval_queue ? 1 : 0 }, { fieldname: 'enable_credit_note_button', label: 'Enable Credit Note Button', fieldtype: 'Check', default: s.enable_credit_note_button ? 1 : 0 }, { fieldname: 'enable_sla_tracking', label: 'Enable SLA Tracking', fieldtype: 'Check', default: s.enable_sla_tracking ? 1 : 0 }, { fieldname: 'enable_low_stock_alerts', label: 'Enable Low Stock Alerts', fieldtype: 'Check', default: s.enable_low_stock_alerts ? 1 : 0 }, { fieldname: 'enable_cod_tracking', label: 'Enable COD Tracking', fieldtype: 'Check', default: s.enable_cod_tracking ? 1 : 0 }, { fieldname: 'assigned_warehouses', label: 'Assigned Warehouses', fieldtype: 'Data', default: s.assigned_warehouses || '' },
                 { fieldname: 'default_print_size', label: 'Default Print Size', fieldtype: 'Select', options: 'A5/A6\nThermal 4x6', default: s.default_print_size || 'A5/A6' }
             ],
             primary_action_label: 'Save Settings',
@@ -1192,7 +1198,7 @@ this.damage_items = [];
                     enable_courier_awb: !!values.enable_courier_awb,
                     enable_whatsapp_share: !!values.enable_whatsapp_share,
                     enable_staff_leaderboard: !!values.enable_staff_leaderboard,
-                    enable_compact_mode: !!values.enable_compact_mode,
+                    enable_compact_mode: !!values.enable_compact_mode, enable_sound: !!values.enable_sound, enable_handheld_mode: !!values.enable_handheld_mode, enable_short_pick: !!values.enable_short_pick, enable_batch_serial: !!values.enable_batch_serial, enable_box_weight: !!values.enable_box_weight, enable_manager_approval_queue: !!values.enable_manager_approval_queue, enable_credit_note_button: !!values.enable_credit_note_button, enable_sla_tracking: !!values.enable_sla_tracking, enable_low_stock_alerts: !!values.enable_low_stock_alerts, enable_cod_tracking: !!values.enable_cod_tracking, assigned_warehouses: (values.assigned_warehouses || '').trim(),
                     default_print_size: values.default_print_size || 'A5/A6'
                 };
                 frappe.call({
@@ -1202,7 +1208,7 @@ this.damage_items = [];
                         if (r && r.message) {
                             this.settings = Object.assign({}, this.settings, r.message);
                             this.print_size = this.settings.default_print_size || 'A5/A6';
-                            $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode);
+                            $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode); $('.fr-shell').toggleClass('fr-handheld', !!this.settings.enable_handheld_mode);
                             frappe.show_alert({ message: 'Settings saved', indicator: 'green' });
                             d.hide();
                             if (this.app_mode === 'home') {
@@ -1506,7 +1512,7 @@ this.damage_items = [];
 
   render_receive_po(body) {
     if (this.active_po) {
-      const po = this.active_po;
+      const po = this.active_po; if (!po._cache_restored) { po._cache_restored = true; try { const raw = localStorage.getItem(`fr_rcpt_cache_${this.active_po.name}`); if (raw) { const c = JSON.parse(raw); (po.items || []).forEach(x => { if (c[x.item_code]) x.scanned_qty = Math.min(x.pending_qty, c[x.item_code]); }); } } catch (e) {} }
       const wh_opts = this.warehouse_options(this.rcpt_target_wh || '');
       const rows = (po.items || []).map((it, idx) => `
         <tr>
@@ -1590,7 +1596,7 @@ this.damage_items = [];
               });
               return;
             }
-            match.scanned_qty = (match.scanned_qty || 0) + 1;
+            match.scanned_qty = (match.scanned_qty || 0) + 1; try { const c = {}; (this.active_po.items || []).forEach(x => { if (x.scanned_qty > 0) c[x.item_code] = x.scanned_qty; }); localStorage.setItem(`fr_rcpt_cache_${this.active_po.name}`, JSON.stringify(c)); } catch (e) {}
             frappe.show_alert({ message: `Scanned ${match.item_code} (${match.scanned_qty}/${match.pending_qty})`, indicator: 'green' });
             this.render_receive_po(body);
           }
@@ -1612,7 +1618,7 @@ this.damage_items = [];
             target_warehouse: body.find('#rcpt-target-wh').val() || ''
           },
           freeze: true,
-          callback: (r) => {
+          callback: (r) => { try { localStorage.removeItem(`fr_rcpt_cache_${this.active_po.name}`); } catch (e) {}
             const pr = r.message && r.message.purchase_receipt;
             if (!pr) return;
             frappe.show_alert({ message: `Purchase Receipt ${pr} created!`, indicator: 'green' });
