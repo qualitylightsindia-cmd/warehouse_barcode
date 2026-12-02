@@ -8,8 +8,44 @@ from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 from erpnext.stock.doctype.pick_list.pick_list import create_delivery_note
 from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as dn_make_sales_invoice
+from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
+
+DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False}
+
+def _get_merged_settings():
+	raw = frappe.db.get_default("warehouse_barcode_settings")
+	saved = {}
+	if raw:
+		try:
+			saved = json.loads(raw) if isinstance(raw, str) else raw
+		except Exception:
+			saved = {}
+	merged = dict(DEFAULT_SETTINGS)
+	if isinstance(saved, dict):
+		merged.update(saved)
+	return merged
+	
+
+@frappe.whitelist()
+def get_barcode_settings():
+	return _get_merged_settings()
 
 
+@frappe.whitelist()
+def save_barcode_settings(settings_json):
+	if not (frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()):
+		frappe.throw(_("Only Administrator or System Manager can update settings."), frappe.PermissionError)
+	incoming = json.loads(settings_json) if isinstance(settings_json, str) else settings_json
+	if not isinstance(incoming, dict):
+		frappe.throw(_("Invalid settings payload."))
+	merged = _get_merged_settings()
+	for key in DEFAULT_SETTINGS:
+		if key in incoming:
+			merged[key] = incoming[key]
+	frappe.db.set_default("warehouse_barcode_settings", json.dumps(merged))
+	frappe.db.commit()
+	return merged
+	
 @frappe.whitelist()
 def generate_daily_tracking_id():
 	prefix = frappe.utils.formatdate(nowdate(), "yy-MM-dd")
@@ -244,6 +280,17 @@ def resolve_barcode(barcode):
 	if frappe.db.exists("Warehouse", barcode):
 		return {"type": "Warehouse", "name": barcode}
 
+	if frappe.db.exists("Sales Order", barcode):
+		return {"type": "Sales Order", "name": barcode}
+
+	if frappe.db.exists("Delivery Note", barcode):
+		return {"type": "Delivery Note", "name": barcode}
+
+	dn_name = frappe.db.get_value("Delivery Note", {"custom_tracking_id": barcode}, "name")
+	if dn_name:
+		so_name = frappe.db.get_value("Delivery Note Item", {"parent": dn_name, "against_sales_order": ["is", "set"]}, "against_sales_order")
+		return {"type": "Tracking", "delivery_note": dn_name, "sales_order": so_name or ""}
+		
 	frappe.throw(_("Unrecognized barcode or Pick List ID: {0}").format(barcode))
 
 
@@ -425,12 +472,14 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 
 
 @frappe.whitelist()
-def assign_delivery_handover(delivery_note_name, delivery_mode, delivery_man=""):
+def assign_delivery_handover(delivery_note_name, delivery_mode, delivery_man="", courier_name="", awb_no=""):
 	dn = frappe.get_doc("Delivery Note", delivery_note_name)
 	target_status = "Delivered" if delivery_mode == "Direct Customer Handover" else "Dispatched"
 	frappe.db.set_value("Delivery Note", delivery_note_name, {
 		"custom_delivery_mode": delivery_mode,
 		"custom_delivery_man": delivery_man,
+		"custom_courier_name": courier_name,
+		"custom_awb_no": awb_no,
 		**({"custom_packed_by": frappe.utils.get_fullname(frappe.session.user)} if not dn.get("custom_packed_by") else {}),
 	})
 	for item in dn.items:
@@ -484,7 +533,7 @@ def get_insights_summary(date_range="today"):
 		order_by="creation desc",
 		limit_page_length=25,
 	)
-
+	staff_map = {}
 	for dn in recent_dispatches:
 		dn_items = frappe.get_all(
 			"Delivery Note Item",
@@ -493,7 +542,9 @@ def get_insights_summary(date_range="today"):
 		)
 		dn["sales_order"] = next((i.against_sales_order for i in dn_items if i.against_sales_order), "")
 		dn["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else dn.total_qty
-		dn["fulfillment_status"] = (frappe.db.get_value("Sales Order", dn["sales_order"], "custom_fulfillment_status") or "Packed") if dn["sales_order"] else "Packed"
+		staff = dn.get("custom_packed_by") or "Administrator"
+		staff_map[staff] = staff_map.get(staff, 0) + 1	
+	dn["fulfillment_status"] = (frappe.db.get_value("Sales Order", dn["sales_order"], "custom_fulfillment_status") or "Packed") if dn["sales_order"] else "Packed"
 
 	return {
 		"to_pick": to_pick,
@@ -503,6 +554,7 @@ def get_insights_summary(date_range="today"):
 		"delivered": delivered,
 		"completed_picklists": completed_picklists,
 		"recent_dispatches": recent_dispatches,
+		"staff_leaderboard": sorted([{"staff": k, "count": v} for k, v in staff_map.items()], key=lambda x: x["count"], reverse=True),
 	}
 
 
@@ -753,6 +805,10 @@ def create_bin_transfer(source_warehouse, target_warehouse, items_json):
 
 @frappe.whitelist()
 def create_damage_writeoff(warehouse, items_json, reason="Damaged / Scrap"):
+	if _get_merged_settings().get("enable_manager_only_adjustments"):
+		roles = frappe.get_roles()
+		if "Stock Manager" not in roles and "System Manager" not in roles and frappe.session.user != "Administrator":
+			frappe.throw(_("Only Stock Manager or Administrator can submit adjustments directly. Use Save Draft for Approval."), frappe.PermissionError)
 	if not warehouse:
 		frappe.throw(_("Warehouse is required."))
 
@@ -796,6 +852,10 @@ def create_damage_writeoff(warehouse, items_json, reason="Damaged / Scrap"):
 
 @frappe.whitelist()
 def submit_stock_reconciliation(warehouse, items_json, submit_mode="submit"):
+	if submit_mode == "submit" and _get_merged_settings().get("enable_manager_only_adjustments"):
+		roles = frappe.get_roles()
+		if "Stock Manager" not in roles and "System Manager" not in roles and frappe.session.user != "Administrator":
+			frappe.throw(_("Only Stock Manager or Administrator can submit adjustments directly. Use Save Draft for Approval."), frappe.PermissionError)
 	if not warehouse:
 		frappe.throw(_("Warehouse is required."))
 
@@ -929,4 +989,98 @@ def get_sales_order_details(sales_order):
 		"delivery_notes": delivery_notes,
 		"sales_invoices": sales_invoices,
 	}
+
+
+@frappe.whitelist()
+def get_returnable_delivery_note(code):
+	code = (code or "").strip()
+	if not code:
+		frappe.throw(_("Please scan or enter a Delivery Note, Tracking ID, or Sales Order."))
+
+	dn_name = None
+	if frappe.db.exists("Delivery Note", code):
+		dn_name = code
+	else:
+		dn_name = frappe.db.get_value("Delivery Note", {"custom_tracking_id": code, "docstatus": 1, "is_return": 0}, "name")
+		if not dn_name and frappe.db.exists("Sales Order", code):
+			dn_name = frappe.db.get_value("Delivery Note Item", {"against_sales_order": code, "docstatus": 1}, "parent")
+
+	if not dn_name:
+		frappe.throw(_("No submitted Delivery Note found for: {0}").format(code))
+
+	dn = frappe.get_doc("Delivery Note", dn_name)
+	if dn.docstatus != 1:
+		frappe.throw(_("Delivery Note {0} is not submitted.").format(dn.name))
+	if dn.is_return:
+		frappe.throw(_("Delivery Note {0} is already a return.").format(dn.name))
+
+	returned_map = {}
+	return_dns = frappe.get_all("Delivery Note", filters={"return_against": dn.name, "docstatus": 1, "is_return": 1}, pluck="name")
+	if return_dns:
+		ret_items = frappe.get_all("Delivery Note Item", filters={"parent": ["in", return_dns]}, fields=["item_code", "qty"])
+		for ri in ret_items:
+			returned_map[ri.item_code] = returned_map.get(ri.item_code, 0) + abs(flt(ri.qty))
+
+	items = []
+	for item in dn.items:
+		already_returned = flt(returned_map.get(item.item_code, 0))
+		returnable_qty = max(0, flt(item.qty) - already_returned)
+		items.append({
+			"name": item.name,
+			"item_code": item.item_code,
+			"item_name": item.item_name,
+			"qty": flt(item.qty),
+			"returned_qty": already_returned,
+			"returnable_qty": returnable_qty,
+			"uom": item.uom,
+			"warehouse": item.warehouse,
+			"rate": flt(item.rate),
+		})
+
+	return {
+		"name": dn.name,
+		"customer": dn.customer,
+		"customer_name": dn.customer_name,
+		"posting_date": str(dn.posting_date),
+		"tracking_id": dn.get("custom_tracking_id") or "",
+		"items": items,
+	}
+	
+
+
+@frappe.whitelist()
+def create_sales_return(delivery_note_name, items_json, target_warehouse=""):
+	req_items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	if not req_items:
+		frappe.throw(_("Please select at least one item to return."))
+
+	qty_map = {}
+	for row in req_items:
+		item_code = row.get("item_code")
+		r_qty = flt(row.get("qty") or row.get("return_qty") or 0)
+		if item_code and r_qty > 0:
+			qty_map[item_code] = qty_map.get(item_code, 0) + r_qty
+
+	if not qty_map:
+		frappe.throw(_("Return quantities must be greater than zero."))
+
+	return_dn = make_sales_return(delivery_note_name)
+	kept_items = []
+	for item in return_dn.items:
+		if item.item_code in qty_map and qty_map[item.item_code] > 0:
+			take_qty = min(abs(flt(item.qty)), qty_map[item.item_code])
+			item.qty = -abs(take_qty)
+			qty_map[item.item_code] -= take_qty
+			if target_warehouse:
+				item.warehouse = target_warehouse
+			kept_items.append(item)
+
+	if not kept_items:
+		frappe.throw(_("No matching returnable items found on Delivery Note {0}.").format(delivery_note_name))
+
+	return_dn.items = kept_items
+	return_dn.insert(ignore_permissions=True)
+	return_dn.submit()
+	frappe.db.commit()
+	return {"name": return_dn.name, "return_against": delivery_note_name}
 	
