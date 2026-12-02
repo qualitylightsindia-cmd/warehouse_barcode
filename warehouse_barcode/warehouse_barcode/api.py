@@ -534,17 +534,17 @@ def get_insights_summary(date_range="today"):
 		limit_page_length=25,
 	)
 	staff_map = {}
-	for dn in recent_dispatches:
+	for row in recent_dispatches:
 		dn_items = frappe.get_all(
 			"Delivery Note Item",
-			filters={"parent": dn.name},
+			filters={"parent": row.name},
 			fields=["against_sales_order", "qty"],
 		)
-		dn["sales_order"] = next((i.against_sales_order for i in dn_items if i.against_sales_order), "")
-		dn["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else dn.total_qty
-		staff = dn.get("custom_packed_by") or "Administrator"
+		row["sales_order"] = next((i.against_sales_order for i in dn_items if i.against_sales_order), "")
+		row["total_qty"] = sum(flt(i.qty) for i in dn_items) if dn_items else row.total_qty
+		staff = row.get("custom_packed_by") or "Administrator"
 		staff_map[staff] = staff_map.get(staff, 0) + 1	
-	dn["fulfillment_status"] = (frappe.db.get_value("Sales Order", dn["sales_order"], "custom_fulfillment_status") or "Packed") if dn["sales_order"] else "Packed"
+	row["fulfillment_status"] = (frappe.db.get_value("Sales Order", row["sales_order"], "custom_fulfillment_status") or "Packed") if row["sales_order"] else "Packed"
 
 	return {
 		"to_pick": to_pick,
