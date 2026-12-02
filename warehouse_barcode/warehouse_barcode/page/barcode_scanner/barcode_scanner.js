@@ -758,7 +758,7 @@ this.damage_items = [];
                 <span style="font-size:18px;">🔫</span>
                 <input type="text" id="scanner-input" class="fr-input"
                     placeholder="${this.pack_state ? 'Scan Item Barcode (or enter another PL-... ID)...' : 'Scan or enter Pick List ID (e.g. PL-00001)...'}" />
-                <button class="fr-btn-primary" id="btn-submit-scan">Load</button> ${this.settings.enable_qty_multiplier ? '<button class="fr-qty-chip" data-mult="5">+5</button><button class="fr-qty-chip" data-mult="10">+10</button>' : ''} ${(this.settings.enable_undo_scan && this.last_scan) ? '<button class="fr-btn-ghost" id="btn-undo-scan">↩️ Undo Last Scan</button>' : ''}
+                <button class="fr-btn-primary" id="btn-submit-scan">Load</button> ${this.settings.enable_qty_multiplier ? '<button class="fr-qty-chip" data-mult="5">+5</button><button class="fr-qty-chip" data-mult="10">+10</button>' : ''} ${(this.settings.enable_undo_scan && this.last_scan ? '<button class="fr-btn-ghost" id="btn-undo-scan">↩️ Undo Last Scan</button>' : ''}
                 <button class="fr-btn-ghost" id="btn-cam">📷</button>
             </div>
         `;
