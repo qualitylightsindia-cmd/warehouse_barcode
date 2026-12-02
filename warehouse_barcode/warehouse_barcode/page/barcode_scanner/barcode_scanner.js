@@ -1349,7 +1349,7 @@ this.damage_items = [];
                                 this.switch_mode('receipt');
                             } else if (d.type === 'Delivery Note') {
                                 this.switch_mode('returns');
-                            } else {
+                            } else if (d.type === 'Tracking') { if (d.sales_order) { this.show_sales_order_modal(d.sales_order); } else if (d.delivery_note) { this.switch_mode('returns'); this.page.main.find('#ret-dn-input').val(d.delivery_note); this.page.main.find('#btn-ret-load-dn').click(); } } else {
                                 frappe.show_alert({ message: `${d.type}: ${d.name || (d.item && d.item.item_code) || code}`, indicator: 'blue' });
                             }
                         }
