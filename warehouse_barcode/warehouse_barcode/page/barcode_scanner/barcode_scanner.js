@@ -1321,7 +1321,7 @@ this.damage_items = [];
         container.find('.fr-mode-card').on('click', (e) => {
           this.switch_mode($(e.currentTarget).data('mode'));
         });
-      }
+
                 const s = this.settings || {};
                 container.find('[data-mode="dispatch"]').toggle(s.enable_dispatch !== false);
                 container.find('[data-mode="receipt"]').toggle(s.enable_receipt !== false);
@@ -1359,7 +1359,8 @@ this.damage_items = [];
                 container.find('#home-universal-scan').on('keypress', (e) => {
                     if (e.which === 13) runUniversalScan();
                 });
-    });
+  }
+});
   }
 
     render_returns_view() {
