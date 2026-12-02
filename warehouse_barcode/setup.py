@@ -181,7 +181,8 @@ def setup_print_formats():
         <div>
             <div class="wpl-title">WAVE PICK LIST</div>
             <div><strong>{{ doc.name }}</strong></div>
-        </div>
+        </div>        <div style="text-align:center;"><svg id="pl-header-barcode" style="height:60px; display:block; margin:0 auto;"></svg><div style="font-size:9pt; font-weight:700; margin-top:2px;">{{ doc.name }}</div></div>
+        
         <div class="wpl-meta">
             <div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.creation) }}</div>
             <div><strong>Company:</strong> {{ doc.company or "" }}</div>
@@ -201,7 +202,7 @@ def setup_print_formats():
         </thead>
         <tbody>
             {% for row in doc.locations %}
-            <tr>
+            <tr> {% set sku = frappe.db.get_value("Item Barcode", {"parent": row.item_code}, "barcode") or "-" %}
                 <td>{{ loop.index }}</td>
                 <td>{{ row.custom_zone or "" }}</td>
                 <td>{{ row.warehouse or "" }}</td>
@@ -209,7 +210,7 @@ def setup_print_formats():
                     <strong>{{ row.item_code }}</strong>
                     {% if row.item_name and row.item_name != row.item_code %}
                     <div style="font-size:7.5pt; color:#444;">{{ row.item_name }}</div>
-                    {% endif %}
+                    {% endif %}<div style="font-size:7.5pt; color:#555;">SKU / Barcode: {{ sku }}</div>
                 </td>
                 <td style="text-align:right; white-space:nowrap;">{{ row.qty }} {{ row.uom or "" }}</td>
                 <td>{{ row.sales_order or "" }}</td>
@@ -217,7 +218,7 @@ def setup_print_formats():
             </tr>
             {% endfor %}
         </tbody>
-    </table>
+    </table><script>(function(){var code="{{ doc.name | e }}";var svg=document.getElementById("pl-header-barcode");if(!svg||!code)return;if(typeof JsBarcode==="function"){try{JsBarcode(svg,code,{format:"CODE128",height:60,width:2,displayValue:false,margin:0});return;}catch(e){}}var P=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];var codes=[104],sum=104;for(var i=0;i<code.length;i++){var v=code.charCodeAt(i)-32;if(v<0||v>95)v=0;codes.push(v);sum+=v*(i+1);}codes.push(sum%103);codes.push(106);var bits=codes.map(function(c){return P[c];}).join("");var w=2,h=60,x=0,rects=[];for(var j=0;j<bits.length;j++){if(bits[j]==="1")rects.push('<rect x="'+(x*w)+'" y="0" width="'+w+'" height="'+h+'" fill="#000"/>');x++;}svg.setAttribute("viewBox","0 0 "+(bits.length*w)+" "+h);svg.setAttribute("width",Math.min(260,bits.length*w));svg.setAttribute("height",h);svg.innerHTML=rects.join("");})();</script>
 </div>"""
 
     delivery_label_html = """<style>
@@ -262,14 +263,14 @@ def setup_print_formats():
             </tr>
         </thead>
         <tbody>
-            {% for item in doc.items %}
+            {% for item in doc.items %} {% set sku = frappe.db.get_value("Item Barcode", {"parent": item.item_code}, "barcode") or "-" %}
             <tr>
                 <td>{{ loop.index }}</td>
                 <td>
                     <strong>{{ item.item_code }}</strong>
                     {% if item.item_name and item.item_name != item.item_code %}
                     <div style="font-size:7.5pt; color:#444;">{{ item.item_name }}</div>
-                    {% endif %}
+                    {% endif %}<div style="font-size:7.5pt; color:#555;">SKU / Barcode: {{ sku }}</div>
                 </td>
                 <td style="text-align:right; white-space:nowrap;">{{ item.qty }} {{ item.uom or "" }}</td>
             </tr>
@@ -287,11 +288,11 @@ def setup_print_formats():
     <div class="grn"><h3 style="margin:0 0 4px 0;">RECEIPT & PUT-AWAY SLIP</h3>
     <div><strong>PR:</strong> {{ doc.name }} | <strong>PO Ref:</strong> {{ doc.items[0].purchase_order if doc.items else "-" }}</div>
     <div><strong>Date:</strong> {{ frappe.utils.formatdate(doc.posting_date) }} | <strong>Supplier:</strong> {{ doc.supplier_name or doc.supplier }}</div>
-    <table><thead><tr><th>#</th><th>Item</th><th>Qty</th><th>Warehouse</th></tr></thead><tbody>{% for row in doc.items %}<tr><td>{{ loop.index }}</td><td>{{ row.item_code }}{% if row.item_name and row.item_name != row.item_code %} - {{ row.item_name }}{% endif %}</td><td>{{ row.qty }} {{ row.uom or "" }}</td><td>{{ row.warehouse or "" }}</td></tr>{% endfor %}</tbody></table>
+    <table><thead><tr><th>#</th><th>Item</th><th>Qty</th><th>Warehouse</th></tr></thead><tbody>{% for row in doc.items %}<tr><td>{{ loop.index }}</td>{% set sku = frappe.db.get_value("Item Barcode", {"parent": row.item_code}, "barcode") or "-" %}<td>{{ row.item_code }}{% if row.item_name and row.item_name != row.item_code %} - {{ row.item_name }}{% endif %}<div style="font-size:7.5pt; color:#555;">SKU / Barcode: {{ sku }}</div></td><td>{{ row.qty }} {{ row.uom or "" }}</td><td>{{ row.warehouse or "" }}</td></tr>{% endfor %}</tbody></table>
     <div style="margin-top:6px;">Handled / Verified By: {{ doc.custom_handled_by or doc.owner }}</div></div>"""
     item_barcode_html = """<style>
     @page { size: A5 portrait; margin: 6mm; } .ibl { font-family: Arial, sans-serif; font-size: 9pt; } .ibl-card { border: 1px solid #333; padding: 6px; margin-bottom: 6px; page-break-inside: avoid; } .ibl-bc { font-family: monospace; font-size: 14pt; letter-spacing: 2px; border: 1px dashed #333; padding: 4px; margin-top: 4px; text-align: center; }</style>
-    <div class="ibl">{% for row in doc.items %}<div class="ibl-card"><div><strong>{{ row.item_code }}</strong> - {{ row.item_name }}</div><div>Qty: {{ row.qty }} {{ row.uom or "" }}</div><div class="ibl-bc">*{{ row.item_code }}*</div></div>{% endfor %}</div>"""
+    <div class="ibl">{% for row in doc.items %}{% set sku = frappe.db.get_value("Item Barcode", {"parent": row.item_code}, "barcode") or "-" %}<div class="ibl-card"><div><strong>{{ row.item_code }}</strong> - {{ row.item_name }}</div><div>Qty: {{ row.qty }} {{ row.uom or "" }}</div><div style="font-size:7.5pt; color:#555;">SKU / Barcode: {{ sku }}</div><div class="ibl-bc">*{{ row.item_code }}*</div></div>{% endfor %}</div>"""
     bin_barcode_html = """<style>
     @page { size: A5 portrait; margin: 6mm; } .bin { font-family: Arial, sans-serif; border: 2px solid #000; padding: 10px; } .bin-bc { font-family: monospace; font-size: 16pt; font-weight: bold; letter-spacing: 2px; border: 2px dashed #000; padding: 8px; margin-top: 8px; text-align: center; }</style>
     <div class="bin"><div style="font-size:13pt; font-weight:bold;">{{ doc.warehouse_name or doc.name }}</div><div>Zone: {{ doc.custom_zone or "ZZZ" }}</div><div>Company: {{ doc.company or "" }}</div><div class="bin-bc">{{ doc.name }}</div></div>"""
