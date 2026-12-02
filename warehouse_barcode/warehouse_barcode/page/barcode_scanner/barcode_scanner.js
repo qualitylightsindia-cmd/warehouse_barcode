@@ -27,7 +27,14 @@ this.transfer_items = [];
 this.count_items = [];
 this.blind_count = false;
 this.damage_items = [];
-
+        this.settings = { enable_dispatch: true, enable_receipt: true, enable_adjustment: true, enable_returns: true, enable_qty_multiplier: true, enable_auto_advance: true, enable_undo_scan: true, enable_blind_count_default: false, enable_manager_only_adjustments: false, enable_courier_awb: true, enable_whatsapp_share: true, enable_staff_leaderboard: true, default_print_size: 'A5/A6', enable_compact_mode: false };
+        this.is_admin = false;
+        this.print_size = 'A5/A6';
+        this.last_scan = null;
+        this.blind_count_toggled = false;
+        this.return_dn = null;
+        this.return_items = [];
+        
         this.inject_styles();
         this.setup_layout();
         this.bind_events();
@@ -344,12 +351,14 @@ this.damage_items = [];
                                 <p>Pick • Pack • Dispatch & Real-Time Insights</p>
                             </div>
                         </div>
+                        <span id="fr-admin-settings-slot"></span>
                         <div class="fr-live-pill">🟢 SCANNER ONLINE</div>
             <div id="fr-mode-switcher" class="fr-mode-switcher" style="display:none;margin-top:12px;">
               <button type="button" class="fr-mode-pill" data-mode="home">← All Modes</button>
               <button type="button" class="fr-mode-pill" data-mode="dispatch">📦 Dispatch</button>
               <button type="button" class="fr-mode-pill" data-mode="receipt">📥 Receipt</button>
               <button type="button" class="fr-mode-pill" data-mode="adjustment">⚖️ Adjustment</button>
+                            <button type="button" class="fr-mode-pill" data-mode="returns">↩️ Returns</button>
             </div>
                     </div>
           <div id="fr-home-view"></div>
@@ -382,6 +391,7 @@ this.damage_items = [];
           </div>
           <div id="fr-receipt-view" style="display:none;"></div>
           <div id="fr-adjustment-view" style="display:none;"></div>
+                    <div id="fr-returns-view" style="display:none;"></div>
                 </div>
             </div>
         `);
@@ -1125,10 +1135,86 @@ this.damage_items = [];
     }
 
   init() {
-    this.preload_warehouses();
-    this.switch_mode('home');
+        frappe.call({
+            method: 'warehouse_barcode.warehouse_barcode.api.get_barcode_settings',
+            callback: (r) => {
+                if (r && r.message) {
+                    this.settings = Object.assign({}, this.settings, r.message);
+                    this.is_admin = r.message.is_admin !== undefined
+                        ? !!r.message.is_admin
+                        : (frappe.session.user === 'Administrator' || (frappe.user_roles || []).includes('System Manager'));
+                    this.print_size = this.settings.default_print_size || 'A5/A6';
+                    this.blind_count_toggled = !!this.settings.enable_blind_count_default;
+                    $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode);
+                    if (this.is_admin) {
+                        $('#fr-admin-settings-slot').html('<button id="btn-admin-settings" class="fr-btn-ghost" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);margin-right:8px;">⚙️ Settings</button>');
+                        $('#btn-admin-settings').on('click', () => this.open_settings_modal());
+                    }
+                }
+                this.preload_warehouses();
+                this.switch_mode('home');
+            }
+        });
   }
 
+    open_settings_modal() {
+        const s = this.settings || {};
+        const d = new frappe.ui.Dialog({
+            title: 'Scanner Admin Settings',
+            fields: [
+                { fieldname: 'enable_dispatch', label: 'Enable Dispatch Mode', fieldtype: 'Check', default: s.enable_dispatch ? 1 : 0 },
+                { fieldname: 'enable_receipt', label: 'Enable Receipt Mode', fieldtype: 'Check', default: s.enable_receipt ? 1 : 0 },
+                { fieldname: 'enable_adjustment', label: 'Enable Adjustment Mode', fieldtype: 'Check', default: s.enable_adjustment ? 1 : 0 },
+                { fieldname: 'enable_returns', label: 'Enable Returns Mode', fieldtype: 'Check', default: s.enable_returns ? 1 : 0 },
+                { fieldname: 'enable_qty_multiplier', label: 'Enable Qty Multiplier', fieldtype: 'Check', default: s.enable_qty_multiplier ? 1 : 0 },
+                { fieldname: 'enable_auto_advance', label: 'Enable Auto Advance', fieldtype: 'Check', default: s.enable_auto_advance ? 1 : 0 },
+                { fieldname: 'enable_undo_scan', label: 'Enable Undo Scan', fieldtype: 'Check', default: s.enable_undo_scan ? 1 : 0 },
+                { fieldname: 'enable_blind_count_default', label: 'Enable Blind Count Default', fieldtype: 'Check', default: s.enable_blind_count_default ? 1 : 0 },
+                { fieldname: 'enable_manager_only_adjustments', label: 'Enable Manager-Only Adjustments', fieldtype: 'Check', default: s.enable_manager_only_adjustments ? 1 : 0 },
+                { fieldname: 'enable_courier_awb', label: 'Enable Courier AWB', fieldtype: 'Check', default: s.enable_courier_awb ? 1 : 0 },
+                { fieldname: 'enable_whatsapp_share', label: 'Enable WhatsApp Share', fieldtype: 'Check', default: s.enable_whatsapp_share ? 1 : 0 },
+                { fieldname: 'enable_staff_leaderboard', label: 'Enable Staff Leaderboard', fieldtype: 'Check', default: s.enable_staff_leaderboard ? 1 : 0 },
+                { fieldname: 'enable_compact_mode', label: 'Enable Compact Mode', fieldtype: 'Check', default: s.enable_compact_mode ? 1 : 0 },
+                { fieldname: 'default_print_size', label: 'Default Print Size', fieldtype: 'Select', options: 'A5/A6\nThermal 4x6', default: s.default_print_size || 'A5/A6' }
+            ],
+            primary_action_label: 'Save Settings',
+            primary_action: (values) => {
+                const payload = {
+                    enable_dispatch: !!values.enable_dispatch,
+                    enable_receipt: !!values.enable_receipt,
+                    enable_adjustment: !!values.enable_adjustment,
+                    enable_returns: !!values.enable_returns,
+                    enable_qty_multiplier: !!values.enable_qty_multiplier,
+                    enable_auto_advance: !!values.enable_auto_advance,
+                    enable_undo_scan: !!values.enable_undo_scan,
+                    enable_blind_count_default: !!values.enable_blind_count_default,
+                    enable_manager_only_adjustments: !!values.enable_manager_only_adjustments,
+                    enable_courier_awb: !!values.enable_courier_awb,
+                    enable_whatsapp_share: !!values.enable_whatsapp_share,
+                    enable_staff_leaderboard: !!values.enable_staff_leaderboard,
+                    enable_compact_mode: !!values.enable_compact_mode,
+                    default_print_size: values.default_print_size || 'A5/A6'
+                };
+                frappe.call({
+                    method: 'warehouse_barcode.warehouse_barcode.api.save_barcode_settings',
+                    args: { settings_json: JSON.stringify(payload) },
+                    callback: (r) => {
+                        if (r && r.message) {
+                            this.settings = Object.assign({}, this.settings, r.message);
+                            this.print_size = this.settings.default_print_size || 'A5/A6';
+                            $('.fr-shell').toggleClass('fr-compact', !!this.settings.enable_compact_mode);
+                            frappe.show_alert({ message: 'Settings saved', indicator: 'green' });
+                            d.hide();
+                            if (this.app_mode === 'home') {
+                                this.render_home_view();
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        d.show();
+    }
   preload_warehouses(cb) {
     frappe.call({
       method: 'warehouse_barcode.warehouse_barcode.api.get_warehouses_and_zones',
@@ -1151,7 +1237,8 @@ this.damage_items = [];
       home: '#fr-home-view',
       dispatch: '#fr-dispatch-view',
       receipt: '#fr-receipt-view',
-      adjustment: '#fr-adjustment-view'
+      adjustment: '#fr-adjustment-view',
+            returns: '#fr-returns-view'
     };
     Object.keys(views).forEach(k => {
       this.page.main.find(views[k]).toggle(k === mode);
@@ -1170,6 +1257,8 @@ this.damage_items = [];
       this.render_receipt_view();
     } else if (mode === 'adjustment') {
       this.render_adjustment_view();
+    } else if (mode === 'returns') {
+            this.render_returns_view();
     }
   }
 
@@ -1181,6 +1270,14 @@ this.damage_items = [];
       callback: (r) => {
         const c = r.message || {};
         container.html(`
+                    <div class="fr-card mb-3">
+                        <div class="fr-card-body">
+                            <div class="d-flex align-items-center" style="gap:8px;">
+                                <input type="text" id="home-universal-scan" class="form-control" placeholder="🔍 Universal Scan (Pick List, PO, Delivery Note, Item, Warehouse)..." />
+                                <button type="button" id="btn-home-universal-scan" class="fr-btn-primary">Scan</button>
+                            </div>
+                        </div>
+                    </div>
           <div class="fr-home-grid">
             <div class="fr-mode-card" data-mode="dispatch">
               <div>
@@ -1210,15 +1307,178 @@ this.damage_items = [];
                 <span class="fr-count-pill">${c.warehouses_count ?? 0} Active Warehouses/Bins</span>
               </div>
             </div>
+                        <div class="fr-mode-card" data-mode="returns">
+                            <div>
+                                <div class="fr-mode-card-title">↩️ Returns</div>
+                                <div class="fr-mode-card-desc">Customer Sales Returns & Restocking from Delivery Notes</div>
+                            </div>
+                            <div class="fr-count-pills">
+                                <span class="fr-count-pill">Delivery Note Return</span>
+                            </div>
+                        </div>
           </div>
         `);
         container.find('.fr-mode-card').on('click', (e) => {
           this.switch_mode($(e.currentTarget).data('mode'));
         });
       }
+                const s = this.settings || {};
+                container.find('[data-mode="dispatch"]').toggle(s.enable_dispatch !== false);
+                container.find('[data-mode="receipt"]').toggle(s.enable_receipt !== false);
+                container.find('[data-mode="adjustment"]').toggle(s.enable_adjustment !== false);
+                container.find('[data-mode="returns"]').toggle(s.enable_returns !== false);
+                $('#fr-mode-switcher [data-mode="dispatch"]').toggle(s.enable_dispatch !== false);
+                $('#fr-mode-switcher [data-mode="receipt"]').toggle(s.enable_receipt !== false);
+                $('#fr-mode-switcher [data-mode="adjustment"]').toggle(s.enable_adjustment !== false);
+                $('#fr-mode-switcher [data-mode="returns"]').toggle(s.enable_returns !== false);
+                const runUniversalScan = () => {
+                    const code = (container.find('#home-universal-scan').val() || '').trim();
+                    if (!code) return;
+                    frappe.call({
+                        method: 'warehouse_barcode.warehouse_barcode.api.resolve_barcode',
+                        args: { barcode: code },
+                        callback: (res) => {
+                            const d = res && res.message;
+                            if (!d || !d.type) {
+                                frappe.show_alert({ message: 'Barcode not recognized', indicator: 'orange' });
+                                return;
+                            }
+                            if (d.type === 'Pick List') {
+                                this.switch_mode('dispatch');
+                            } else if (d.type === 'Purchase Order') {
+                                this.switch_mode('receipt');
+                            } else if (d.type === 'Delivery Note') {
+                                this.switch_mode('returns');
+                            } else {
+                                frappe.show_alert({ message: `${d.type}: ${d.name || (d.item && d.item.item_code) || code}`, indicator: 'blue' });
+                            }
+                        }
+                    });
+                };
+                container.find('#btn-home-universal-scan').on('click', runUniversalScan);
+                container.find('#home-universal-scan').on('keypress', (e) => {
+                    if (e.which === 13) runUniversalScan();
+                });
     });
   }
 
+    render_returns_view() {
+        const container = this.page.main.find('#fr-returns-view');
+        const whOptions = this.warehouse_options();
+        let itemsHtml = '';
+        if (this.return_dn) {
+            const rows = (this.return_items || []).map((it, idx) => `
+                <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                    <div>
+                        <div class="font-weight-bold">${it.item_code} - ${it.item_name || ''}</div>
+                        <div class="text-muted small">Delivered: ${it.qty} | Returnable: ${it.returnable_qty} ${it.uom || ''}</div>
+                    </div>
+                    <div class="d-flex align-items-center" style="gap:6px;">
+                        <button type="button" class="fr-btn-ghost btn-ret-minus" data-idx="${idx}">-</button>
+                        <span class="font-weight-bold ret-qty-val" style="min-width:28px;text-align:center;">${it.return_qty || 0}</span>
+                        <button type="button" class="fr-btn-ghost btn-ret-plus" data-idx="${idx}">+</button>
+                    </div>
+                </div>
+            `).join('');
+            itemsHtml = `
+                <div class="fr-card mt-3">
+                    <div class="fr-card-body">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <div class="font-weight-bold">DN: ${this.return_dn.name}</div>
+                                <div class="text-muted small">${this.return_dn.customer_name || this.return_dn.customer || ''} | ${this.return_dn.posting_date || ''}</div>
+                            </div>
+                        </div>
+                        <div class="form-group mb-3">
+                            <label class="small font-weight-bold">Target Return Warehouse (Optional)</label>
+                            <select id="ret-target-wh" class="form-control">
+                                <option value="">-- Original Warehouse --</option>
+                                ${whOptions}
+                            </select>
+                        </div>
+                        <div>${rows || '<div class="text-muted">No returnable items found.</div>'}</div>
+                        <div class="mt-3">
+                            <button type="button" id="btn-ret-submit" class="fr-btn-primary">Create Sales Return</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        container.html(`
+            <div class="fr-card">
+                <div class="fr-card-body">
+                    <h4 class="mb-3">↩️ Customer Sales Return</h4>
+                    <div class="d-flex align-items-center" style="gap:8px;">
+                        <input type="text" id="ret-dn-input" class="form-control" placeholder="Scan Delivery Note or Tracking ID..." value="${this.return_dn ? this.return_dn.name : ''}" />
+                        <button type="button" id="btn-ret-load-dn" class="fr-btn-primary">Load DN</button>
+                    </div>
+                </div>
+            </div>
+            ${itemsHtml}
+        `);
+        const loadDn = () => {
+            const code = (container.find('#ret-dn-input').val() || '').trim();
+            if (!code) return;
+            frappe.call({
+                method: 'warehouse_barcode.warehouse_barcode.api.get_returnable_delivery_note',
+                args: { code },
+                callback: (r) => {
+                    if (r && r.message) {
+                        this.return_dn = r.message;
+                        this.return_items = (r.message.items || []).map(it => Object.assign({}, it, { return_qty: 0 }));
+                        this.render_returns_view();
+                    }
+                }
+            });
+        };
+        container.find('#btn-ret-load-dn').on('click', loadDn);
+        container.find('#ret-dn-input').on('keypress', (e) => {
+            if (e.which === 13) loadDn();
+        });
+        container.find('.btn-ret-minus').on('click', (e) => {
+            const idx = parseInt($(e.currentTarget).data('idx'), 10);
+            const it = this.return_items[idx];
+            if (it && it.return_qty > 0) {
+                it.return_qty -= 1;
+                this.render_returns_view();
+            }
+        });
+        container.find('.btn-ret-plus').on('click', (e) => {
+            const idx = parseInt($(e.currentTarget).data('idx'), 10);
+            const it = this.return_items[idx];
+            if (it && it.return_qty < (it.returnable_qty || 0)) {
+                it.return_qty += 1;
+                this.render_returns_view();
+            }
+        });
+        container.find('#btn-ret-submit').on('click', () => {
+            const selected = (this.return_items || []).filter(it => (it.return_qty || 0) > 0).map(it => ({
+                item_code: it.item_code,
+                qty: it.return_qty
+            }));
+            if (!selected.length) {
+                frappe.show_alert({ message: 'Select at least 1 item to return', indicator: 'orange' });
+                return;
+            }
+            const target_warehouse = container.find('#ret-target-wh').val() || '';
+            frappe.call({
+                method: 'warehouse_barcode.warehouse_barcode.api.create_sales_return',
+                args: {
+                    delivery_note_name: this.return_dn.name,
+                    items_json: JSON.stringify(selected),
+                    target_warehouse
+                },
+                callback: (r) => {
+                    if (r && r.message) {
+                        frappe.show_alert({ message: `Sales Return ${r.message.name || ''} created`, indicator: 'green' });
+                        this.return_dn = null;
+                        this.return_items = [];
+                        this.render_returns_view();
+                    }
+                }
+            });
+        });
+    }
   render_receipt_view() {
     const container = this.page.main.find('#fr-receipt-view');
     container.html(`
