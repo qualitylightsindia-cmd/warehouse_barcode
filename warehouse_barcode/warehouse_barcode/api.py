@@ -835,3 +835,98 @@ def submit_stock_reconciliation(warehouse, items_json, submit_mode="submit"):
 		"items_count": len(sr.items),
 	}
 
+@frappe.whitelist()
+def get_sales_order_details(sales_order):
+	so = frappe.get_doc("Sales Order", sales_order)
+	items = []
+	for row in so.items:
+		sku = frappe.db.get_value("Item Barcode", {"parent": row.item_code}, "barcode") or "-"
+		items.append({
+			"item_code": row.item_code,
+			"item_name": row.item_name,
+			"sku": sku,
+			"qty": flt(row.qty),
+			"picked_qty": flt(row.picked_qty),
+			"delivered_qty": flt(row.delivered_qty),
+			"uom": row.uom,
+			"warehouse": row.warehouse,
+			"rate": flt(row.rate),
+			"amount": flt(row.amount),
+		})
+
+	pl_names = frappe.get_all(
+		"Pick List Item",
+		filters={"sales_order": sales_order, "docstatus": ["!=", 2]},
+		distinct=True,
+		pluck="parent",
+	)
+	pick_lists = []
+	if pl_names:
+		pick_lists = frappe.get_all(
+			"Pick List",
+			filters={"name": ["in", pl_names]},
+			fields=["name", "docstatus", "creation"],
+			order_by="creation desc",
+		)
+
+	dn_names = frappe.get_all(
+		"Delivery Note Item",
+		filters={"against_sales_order": sales_order, "docstatus": 1},
+		distinct=True,
+		pluck="parent",
+	)
+	delivery_notes = []
+	if dn_names:
+		delivery_notes = frappe.get_all(
+			"Delivery Note",
+			filters={"name": ["in", dn_names]},
+			fields=["name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "custom_packed_by", "grand_total"],
+			order_by="creation desc",
+		)
+
+	si_names = set(
+		frappe.get_all(
+			"Sales Invoice Item",
+			filters={"sales_order": sales_order, "docstatus": 1},
+			distinct=True,
+			pluck="parent",
+		)
+	)
+	if dn_names:
+		si_from_dn = frappe.get_all(
+			"Sales Invoice Item",
+			filters={"delivery_note": ["in", dn_names], "docstatus": 1},
+			distinct=True,
+			pluck="parent",
+		)
+		si_names.update(si_from_dn)
+
+	sales_invoices = []
+	if si_names:
+		sales_invoices = frappe.get_all(
+			"Sales Invoice",
+			filters={"name": ["in", list(si_names)]},
+			fields=["name", "posting_date", "grand_total", "outstanding_amount", "status"],
+			order_by="creation desc",
+		)
+
+	return {
+		"sales_order": {
+			"name": so.name,
+			"customer": so.customer,
+			"customer_name": so.customer_name,
+			"transaction_date": str(so.transaction_date),
+			"delivery_date": str(so.delivery_date) if so.delivery_date else "",
+			"status": so.status,
+			"fulfillment_status": so.custom_fulfillment_status or "Pending",
+			"grand_total": flt(so.grand_total),
+			"per_picked": flt(so.per_picked),
+			"per_delivered": flt(so.per_delivered),
+			"per_billed": flt(so.per_billed),
+		},
+		"items": items,
+		"pick_lists": pick_lists,
+		"delivery_notes": delivery_notes,
+		"sales_invoices": sales_invoices,
+	}
+	
