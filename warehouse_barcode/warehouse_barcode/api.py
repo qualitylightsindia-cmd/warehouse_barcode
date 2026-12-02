@@ -3,14 +3,14 @@ import re
 import frappe
 from frappe import _
 from frappe.model.naming import make_autoname
-from frappe.utils import flt, nowdate, add_days, getdate
+from frappe.utils import flt, nowdate, add_days, getdate, cint, now_datetime
 from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
 from erpnext.stock.doctype.pick_list.pick_list import create_delivery_note
 from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as dn_make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 
-DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False}
+DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False, "enable_sound": True, "enable_handheld_mode": False, "enable_short_pick": True, "enable_batch_serial": True, "enable_box_weight": True, "enable_manager_approval_queue": True, "enable_credit_note_button": True, "enable_sla_tracking": True, "enable_low_stock_alerts": True, "enable_cod_tracking": True, "assigned_warehouses": ""}
 
 def _get_merged_settings():
 	raw = frappe.db.get_default("warehouse_barcode_settings")
@@ -61,7 +61,7 @@ def toggle_ready_for_delivery(sales_order):
 	if current in ("Picking", "Packed", "Dispatched"):
 		frappe.throw(_("Cannot toggle Ready for Delivery while order is in {0} status.").format(current))
 	new_status = "Pending" if current == "Ready to Deliver" else "Ready to Deliver"
-	frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", new_status)
+	frappe.db.set_value("Sales Order", sales_order, {"custom_fulfillment_status": new_status, "custom_ready_at": now_datetime() if new_status == "Ready to Deliver" else None})
 	return {"sales_order": sales_order, "custom_fulfillment_status": new_status}
 
 
@@ -73,7 +73,7 @@ def mark_ready_to_deliver(sales_order):
 	current = doc.custom_fulfillment_status or "Pending"
 	if current in ("Picking", "Packed", "Dispatched"):
 		frappe.throw(_("Order {0} is already in {1} status.").format(sales_order, current))
-	frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", "Ready to Deliver")
+	frappe.db.set_value("Sales Order", sales_order, {"custom_fulfillment_status": "Ready to Deliver", "custom_ready_at": now_datetime()})
 	return {"sales_order": sales_order, "custom_fulfillment_status": "Ready to Deliver"}
 
 @frappe.whitelist()
@@ -84,26 +84,26 @@ def set_fulfillment_status(sales_order, status):
 	doc = frappe.get_doc("Sales Order", sales_order)
 	if doc.docstatus != 1:
 		frappe.throw(_("Sales Order {0} must be submitted first.").format(sales_order))
-	frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", status)
+	frappe.db.set_value("Sales Order", sales_order, {**{"custom_fulfillment_status": status}, **({{"Ready to Deliver": "custom_ready_at", "Picking": "custom_picking_at", "Packed": "custom_packed_at", "Dispatched": "custom_dispatched_at", "Delivered": "custom_delivered_at"}[status]: now_datetime()} if status in ("Ready to Deliver", "Picking", "Packed", "Dispatched", "Delivered") else {})})
 	return {"sales_order": sales_order, "custom_fulfillment_status": status}
 
 
 @frappe.whitelist()
-def mark_as_delivered(sales_order=None, delivery_note=None):
+def mark_as_delivered(sales_order=None, delivery_note=None, cod_collected=0):
 	updated_orders = []
 	if sales_order:
 		doc = frappe.get_doc("Sales Order", sales_order)
 		if doc.docstatus != 1:
 			frappe.throw(_("Sales Order {0} must be submitted first.").format(sales_order))
-		frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", "Delivered")
+		frappe.db.set_value("Sales Order", sales_order, {"custom_fulfillment_status": "Delivered", "custom_delivered_at": now_datetime()})
 		updated_orders.append(sales_order)
 	if delivery_note:
 		dn = frappe.get_doc("Delivery Note", delivery_note)
 		for item in dn.items:
 			if item.against_sales_order and item.against_sales_order not in updated_orders:
-				frappe.db.set_value("Sales Order", item.against_sales_order, "custom_fulfillment_status", "Delivered")
+				frappe.db.set_value("Sales Order", item.against_sales_order, {"custom_fulfillment_status": "Delivered", "custom_delivered_at": now_datetime()})
 				updated_orders.append(item.against_sales_order)
-	return {"updated_orders": updated_orders, "custom_fulfillment_status": "Delivered"}
+	(frappe.db.set_value("Delivery Note", delivery_note, "custom_cod_collected", flt(cod_collected)) if (delivery_note and flt(cod_collected) > 0 and frappe.db.has_column("Delivery Note", "custom_cod_collected")) else None); (frappe.db.set_value("Sales Order", sales_order, "custom_cod_collected", flt(cod_collected)) if (sales_order and flt(cod_collected) > 0 and frappe.db.has_column("Sales Order", "custom_cod_collected")) else None); return {"updated_orders": updated_orders, "custom_fulfillment_status": "Delivered", "cod_collected": flt(cod_collected)}
 	
 
 @frappe.whitelist()
@@ -132,7 +132,7 @@ def create_wave_pick_list(sales_orders_json):
 	master_pl.purpose = "Delivery"
 	master_pl.company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
 
-	warehouse_zones = {}
+	warehouse_zones = {}; warehouse_zone_orders = {}
 	for so_name in sales_orders:
 		so_doc = frappe.get_doc("Sales Order", so_name)
 		if so_doc.docstatus != 1:
@@ -146,21 +146,21 @@ def create_wave_pick_list(sales_orders_json):
 		for loc in pl.locations:
 			wh = loc.warehouse
 			if wh and wh not in warehouse_zones:
-				warehouse_zones[wh] = frappe.db.get_value("Warehouse", wh, "custom_zone") or "ZZZ"
+				wh_info = frappe.db.get_value("Warehouse", wh, ["custom_zone", "custom_zone_order"], as_dict=True) or {}; warehouse_zones[wh] = wh_info.get("custom_zone") or "ZZZ"; warehouse_zone_orders[wh] = cint(wh_info.get("custom_zone_order")) if wh_info.get("custom_zone_order") not in (None, "") else 9999
 			loc.custom_zone = warehouse_zones.get(wh, "ZZZ")
 			master_pl.append("locations", loc.as_dict())
 
 	if not master_pl.locations:
 		frappe.throw(_("No pickable items found for the selected Sales Orders."))
 
-	master_pl.locations.sort(key=lambda x: (x.custom_zone or "ZZZ", x.warehouse or "", x.item_code or ""))
+	master_pl.locations.sort(key=lambda x: (warehouse_zone_orders.get(x.warehouse, 9999), x.custom_zone or "ZZZ", x.warehouse or "", x.item_code or ""))
 	for idx, loc in enumerate(master_pl.locations, start=1):
 		loc.idx = idx
 
 	master_pl.insert(ignore_permissions=True)
 
 	for so_name in sales_orders:
-		frappe.db.set_value("Sales Order", so_name, "custom_fulfillment_status", "Picking")
+		frappe.db.set_value("Sales Order", so_name, {"custom_fulfillment_status": "Picking", "custom_picking_at": now_datetime()})
 
 	return master_pl.name
 
@@ -383,7 +383,7 @@ def _sync_series_past_existing(doctype, naming_series):
 
 
 @frappe.whitelist()
-def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
+def finalize_packed_order(pick_list_name, sales_order, scanned_items_json, allow_partial=0, short_reason="", box_count=1, total_weight=0):
 	scanned_items = json.loads(scanned_items_json) if isinstance(scanned_items_json, str) else scanned_items_json
 	pl = frappe.get_doc("Pick List", pick_list_name)
 
@@ -423,7 +423,7 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 		scanned_map[si["item_code"]] = scanned_map.get(si["item_code"], 0) + flt(si.get("scanned_qty", 0))
 
 	for item_code, req_qty in required_map.items():
-		if flt(scanned_map.get(item_code, 0)) != flt(req_qty):
+		if (not cint(allow_partial) and flt(scanned_map.get(item_code, 0)) != flt(req_qty)) or (cint(allow_partial) and flt(scanned_map.get(item_code, 0)) > flt(req_qty)):
 			frappe.throw(_("Scan Verification Failed for {0}: Scanned {1} of {2} required.").format(
 				item_code, scanned_map.get(item_code, 0), req_qty
 			))
@@ -433,7 +433,7 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 
 	dn = create_delivery_note(pick_list_name)
 	if sales_order != "DIRECT":
-		dn.items = [d for d in dn.items if d.against_sales_order == sales_order]
+		dn.items = [d for d in dn.items if d.against_sales_order == sales_order]; dn.items = [setattr(d, "qty", min(flt(d.qty), flt(scanned_map.get(d.item_code, 0)))) or d for d in dn.items if flt(scanned_map.get(d.item_code, 0)) > 0] if cint(allow_partial) else dn.items
 	if not dn.items:
 		frappe.throw(_("No deliverable items found for Sales Order {0} in Pick List {1}.").format(sales_order, pick_list_name))
 
@@ -444,7 +444,7 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 	dn.name = None
 	dn.custom_tracking_id = tracking_id
 	dn.custom_pick_list = pick_list_name
-	dn.custom_packed_by = frappe.utils.get_fullname(frappe.session.user)
+	dn.custom_packed_by = frappe.utils.get_fullname(frappe.session.user); dn.custom_box_count = cint(box_count) or 1; dn.custom_total_weight = flt(total_weight); dn.custom_short_pick_reason = short_reason if (cint(allow_partial) and short_reason) else ""
 
 	try:
 		dn.insert(ignore_permissions=True)
@@ -456,7 +456,7 @@ def finalize_packed_order(pick_list_name, sales_order, scanned_items_json):
 	dn.submit()
 
 	if sales_order != "DIRECT":
-		frappe.db.set_value("Sales Order", sales_order, "custom_fulfillment_status", "Packed")
+		frappe.db.set_value("Sales Order", sales_order, {"custom_fulfillment_status": "Packed", "custom_packed_at": now_datetime()})
 
 	state = get_pick_list_pack_state(pick_list_name)
 	if state["all_packed"]:
@@ -484,7 +484,7 @@ def assign_delivery_handover(delivery_note_name, delivery_mode, delivery_man="",
 	})
 	for item in dn.items:
 		if item.against_sales_order:
-			frappe.db.set_value("Sales Order", item.against_sales_order, "custom_fulfillment_status", target_status)
+			frappe.db.set_value("Sales Order", item.against_sales_order, {"custom_fulfillment_status": target_status, ("custom_delivered_at" if target_status == "Delivered" else "custom_dispatched_at"): now_datetime()})
 	return {"delivery_note": delivery_note_name, "delivery_mode": delivery_mode, "fulfillment_status": target_status}
 
 
@@ -545,7 +545,13 @@ def get_insights_summary(date_range="today"):
 		staff = row.get("custom_packed_by") or "Administrator"
 		staff_map[staff] = staff_map.get(staff, 0) + 1	
 		row["fulfillment_status"] = (frappe.db.get_value("Sales Order", row["sales_order"], "custom_fulfillment_status") or "Packed") if row["sales_order"] else "Packed"
-
+	packed_sos = frappe.get_all("Sales Order", filters={"docstatus": 1, "custom_picking_at": ["is", "set"], "custom_packed_at": ["is", "set"]}, fields=["custom_picking_at", "custom_packed_at"], order_by="modified desc", limit_page_length=50)
+	pack_mins = [frappe.utils.time_diff_in_seconds(s.custom_packed_at, s.custom_picking_at) / 60.0 for s in packed_sos if s.custom_packed_at and s.custom_picking_at]
+	pack_mins = [m for m in pack_mins if m >= 0]
+avg_pack_mins = round(sum(pack_mins) / len(pack_mins), 1) if pack_mins else 0
+sla_cutoff = frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=-4)
+sla_breaches = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": ["in", ["Ready to Deliver", "Picking"]], "creation": ["<", sla_cutoff]})
+low_stock_count = len(get_low_stock_alerts())
 	return {
 		"to_pick": to_pick,
 		"picking": picking,
@@ -555,6 +561,9 @@ def get_insights_summary(date_range="today"):
 		"completed_picklists": completed_picklists,
 		"recent_dispatches": recent_dispatches,
 		"staff_leaderboard": sorted([{"staff": k, "count": v} for k, v in staff_map.items()], key=lambda x: x["count"], reverse=True),
+"avg_pack_mins": avg_pack_mins,
+"sla_breaches": sla_breaches,
+"low_stock_count": low_stock_count,
 	}
 
 
@@ -1049,7 +1058,7 @@ def get_returnable_delivery_note(code):
 
 
 @frappe.whitelist()
-def create_sales_return(delivery_note_name, items_json, target_warehouse=""):
+def create_sales_return(delivery_note_name, items_json, target_warehouse=""), return_condition="Good - Restock"):
 	req_items = json.loads(items_json) if isinstance(items_json, str) else items_json
 	if not req_items:
 		frappe.throw(_("Please select at least one item to return."))
@@ -1079,8 +1088,48 @@ def create_sales_return(delivery_note_name, items_json, target_warehouse=""):
 		frappe.throw(_("No matching returnable items found on Delivery Note {0}.").format(delivery_note_name))
 
 	return_dn.items = kept_items
-	return_dn.insert(ignore_permissions=True)
+	return_dn.custom_return_condition = return_condition; return_dn.insert(ignore_permissions=True)
 	return_dn.submit()
 	frappe.db.commit()
 	return {"name": return_dn.name, "return_against": delivery_note_name}
+@frappe.whitelist()
+def create_credit_note_from_return(return_dn_name):
+	from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice
+	si = make_sales_invoice(return_dn_name)
+	si.is_return = 1
+	si.return_against = frappe.db.get_value("Delivery Note", return_dn_name, "return_against") or ""
+	si.insert(ignore_permissions=True)
+	si.submit()
+	frappe.db.commit()
+	return {"name": si.name, "return_dn": return_dn_name}
+@frappe.whitelist()
+def get_item_batches_and_serials(item_code, warehouse=""):
+	item_info = frappe.db.get_value("Item", item_code, ["has_batch_no", "has_serial_no"], as_dict=True) or {}
+	batches = frappe.get_all("Batch", filters={"item": item_code, "disabled": 0}, fields=["name", "expiry_date", "batch_qty"], order_by="expiry_date asc", limit_page_length=100)
+	serial_filters = {"item_code": item_code, "status": "Active", **({"warehouse": warehouse} if warehouse else {})}
+	serials = frappe.get_all("Serial No", filters=serial_filters, fields=["name", "warehouse", "batch_no"], limit_page_length=100)
+	return {"has_batch_no": item_info.get("has_batch_no", 0), "has_serial_no": item_info.get("has_serial_no", 0), "batches": batches, "serials": serials}
+@frappe.whitelist()
+def create_direct_purchase_receipt(supplier, target_warehouse, items_json):
+	items = json.loads(items_json) if isinstance(items_json, str) else items_json
+	pr = frappe.new_doc("Purchase Receipt")
+	pr.supplier = supplier
+	pr.set_warehouse = target_warehouse
+	pr.set("items", [{"item_code": r.get("item_code"), "qty": flt(r.get("qty") or 0), "warehouse": r.get("warehouse") or target_warehouse, "rate": flt(r.get("rate") or 0)} for r in (items or []) if r.get("item_code") and flt(r.get("qty") or 0) > 0])
+	pr.insert(ignore_permissions=True)
+	pr.submit()
+	frappe.db.commit()
+	return {"name": pr.name, "supplier": supplier}
+@frappe.whitelist()
+def get_draft_reconciliations():
+	return frappe.get_all("Stock Reconciliation", filters={"docstatus": 0}, fields=["name", "posting_date", "posting_time", "purpose", "expense_account", "difference_amount", "owner", "creation"], order_by="creation desc", limit_page_length=50)
+@frappe.whitelist()
+def approve_stock_reconciliation(sr_name):
+	doc = frappe.get_doc("Stock Reconciliation", sr_name)
+	doc.submit()
+	frappe.db.commit()
+	return {"name": doc.name, "docstatus": doc.docstatus}
+@frappe.whitelist()
+def get_low_stock_alerts():
+	return frappe.db.sql("""SELECT b.item_code, i.item_name, b.warehouse, b.actual_qty, ir.warehouse_reorder_level AS reorder_level, ir.warehouse_reorder_qty AS reorder_qty FROM `tabBin` b INNER JOIN `tabItem Reorder` ir ON ir.parent = b.item_code AND ir.warehouse = b.warehouse INNER JOIN `tabItem` i ON i.name = b.item_code WHERE i.disabled = 0 AND ir.warehouse_reorder_level > 0 AND b.actual_qty <= ir.warehouse_reorder_level ORDER BY (ir.warehouse_reorder_level - b.actual_qty) DESC LIMIT 100""", as_dict=True)
 	
