@@ -1900,7 +1900,7 @@ this.damage_items = [];
       const rows = (whs || []).map(wh => `
         <tr>
           <td><strong>${frappe.utils.escape_html(wh.name)}</strong></td>
-          <td>${this.get_zone_badge(wh.custom_zone)}</td>
+          <td><span class="fr-badge" style="${this.get_zone_badge(wh.custom_zone || 'ZZZ')}">${frappe.utils.escape_html(wh.custom_zone || 'ZZZ')}</span></td>
           <td style="text-align:right;">
             <a class="btn btn-sm btn-primary" target="_blank" href="/printview?doctype=Warehouse&name=${encodeURIComponent(wh.name)}&trigger_print=1&format=Bin%20Barcode%20Label">Print A5/A6 Bin Label</a>
           </td>
