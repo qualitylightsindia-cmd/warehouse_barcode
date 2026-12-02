@@ -10,3 +10,5 @@ jobs:
           python-version: "3.11"
       - name: Compile all Python files
         run: python3 -m compileall -q warehouse_barcode setup.py
+      - name: Check JS syntax
+        run: node --check warehouse_barcode/warehouse_barcode/page/barcode_scanner/barcode_scanner.js warehouse_barcode/public/js/sales_order.js
