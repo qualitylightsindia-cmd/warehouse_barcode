@@ -363,7 +363,7 @@ this.damage_items = [];
                                 <button class="fr-htab-btn" data-pltab="completed_picklists">✅ Completed Pick Lists</button>
                             </div>
                         </div>
-                        <div class="fr-card-body" id="picklist-workspace"></div>
+                        <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:8px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;"><span style="font-size:12px;font-weight:700;color:#475569;">SO Lookup:</span><input type="text" id="so-lookup-input" class="fr-input" placeholder="SAL-ORD-..." style="width:190px;padding:6px 10px;font-size:12.5px;" /><button type="button" id="so-lookup-btn" class="fr-btn fr-btn-primary" style="padding:6px 12px;font-size:12.5px;">View SO</button></div><div class="fr-card-body" id="picklist-workspace"></div>
                     </div>
 
                     <!-- 2. MIDDLE PACK STATION (SCAN / ENTER PICK LIST ID OR CLICK PACK NOW ABOVE) -->
@@ -399,7 +399,7 @@ this.damage_items = [];
     });
     }
 
-    bind_events() {
+    bind_events() { this.page.main.on('click', '.so-detail-link', (e) => { e.stopPropagation(); e.preventDefault(); const so = $(e.currentTarget).attr('data-so'); if (so) this.show_sales_order_modal(so); }); this.page.main.on('click', '#so-lookup-btn', () => { const so = ($('#so-lookup-input').val() || '').trim(); if (!so) { frappe.show_alert({ message: 'Enter a Sales Order number', indicator: 'orange' }); return; } this.show_sales_order_modal(so); }); this.page.main.on('keypress', '#so-lookup-input', (e) => { if (e.which === 13) { e.preventDefault(); $('#so-lookup-btn').trigger('click'); } });
         $(document).on('keypress', '#scanner-input', (e) => {
             if (e.which === 13) {
                 e.preventDefault();
@@ -465,7 +465,7 @@ this.damage_items = [];
                 let rows = orders.map(o => `
                     <tr class="fr-row" data-so="${o.name}">
                         <td style="width:36px;"><input type="checkbox" class="fr-chk so-chk" value="${o.name}"></td>
-                        <td><strong>${o.name}</strong></td>
+                        <td><a href="#" class="so-detail-link" data-so="${o.name}" style="color:#2563eb;text-decoration:underline;font-weight:700;">${o.name}</a></td>
                         <td>${o.customer_name}</td>
                         <td>${o.transaction_date}</td>
                         <td><span class="fr-badge fr-badge-blue">${parseInt(o.total_qty)} pcs</span></td>
@@ -582,7 +582,7 @@ this.damage_items = [];
                             <td><strong>${pl.name}</strong></td>
                             <td>
                                 <strong>${pl.orders_count} Order(s)</strong><br>
-                                <small style="color:#64748b;">${pl.orders.map(o => o.sales_order).join(', ')}</small>
+                                <small style="color:#64748b;">${pl.orders.map(o => `<a href="#" class="so-detail-link" data-so="${o.sales_order}" style="color:#2563eb;text-decoration:underline;">${o.sales_order}</a>`).join(', ')}</small>
                             </td>
                             <td><span class="fr-badge fr-badge-blue">${pl.total_qty} pcs</span></td>
                             <td>
@@ -781,7 +781,7 @@ this.damage_items = [];
         let order_pills = st.orders.map((o, idx) => `
             <button class="fr-order-pill ${idx === this.active_order_idx ? 'active' : ''} ${o.packed ? 'packed' : ''}" data-idx="${idx}">
                 <div>
-                    <div style="font-weight:800; font-size:13px;">${o.sales_order}</div>
+                    <div style="font-weight:800; font-size:13px;">${o.sales_order} <a href="#" class="so-detail-link" data-so="${o.sales_order}" title="View Sales Order Details" style="color:#2563eb;text-decoration:underline;font-size:11px;font-weight:600;">Details</a></div>
                     <div style="font-size:11.5px; color:#64748b;">${o.customer_name}</div>
                 </div>
                 <span class="fr-badge ${o.packed ? 'fr-badge-green' : 'fr-badge-amber'}">
@@ -1045,7 +1045,7 @@ this.damage_items = [];
                     <tr>
                         <td><strong style="color:#4f46e5;">${row.custom_tracking_id || '-'}</strong></td>
                         <td>
-                            <strong>${row.sales_order}</strong><br>
+                            <a href="#" class="so-detail-link" data-so="${row.sales_order}" style="color:#2563eb;text-decoration:underline;font-weight:700;">${row.sales_order}</a><br>
                             <small style="color:#64748b;">${row.customer_name}</small>
                         </td>
                         <td><span class="fr-badge fr-badge-blue">${parseInt(row.total_qty)} pcs</span></td><td>${row.custom_packed_by || '-'}</td>
@@ -1895,7 +1895,7 @@ this.damage_items = [];
     });
   }
 
-  render_bin_labels(body) {
+  show_sales_order_modal(sales_order) { frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.get_sales_order_details', args: { sales_order }, freeze: true, callback: (r) => { const data = r.message; if (!data || !data.sales_order) { frappe.msgprint('Sales Order not found'); return; } const so = data.sales_order; const items = data.items || []; const pick_lists = data.pick_lists || []; const delivery_notes = data.delivery_notes || []; const sales_invoices = data.sales_invoices || []; const esc = (v) => frappe.utils.escape_html(v == null ? '' : String(v)); const fmt = (v) => format_currency(v || 0); const items_html = items.map(it => `<tr><td><strong>${esc(it.item_code)}</strong></td><td>${esc(it.item_name)}</td><td>${esc(it.sku || '-')}</td><td>${it.qty || 0}</td><td>${it.picked_qty || 0}</td><td>${it.delivered_qty || 0}</td><td>${esc(it.warehouse || '-')}</td><td>${fmt(it.amount)}</td></tr>`).join(''); const pl_html = pick_lists.length ? pick_lists.map(pl => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e2e8f0;"><div><strong>${esc(pl.name)}</strong> <span class="badge" style="margin-left:6px;">${pl.docstatus === 1 ? 'Submitted' : 'Draft'}</span></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Pick%20List&name=${encodeURIComponent(pl.name)}&trigger_print=1&format=Wave%20Pick%20List">Print Wave Pick List</a></div>`).join('') : '<p class="text-muted">No Pick Lists linked.</p>'; const dn_html = delivery_notes.length ? delivery_notes.map(dn => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(dn.name)}</strong> <small style="color:#475569;">| Tracking: ${esc(dn.custom_tracking_id || '-')} | Mode: ${esc(dn.custom_delivery_mode || '-')} | Driver: ${esc(dn.custom_delivery_man || '-')} | Packed By: ${esc(dn.custom_packed_by || '-')}</small></div><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Delivery%20Note&name=${encodeURIComponent(dn.name)}&trigger_print=1&format=Barcode%20Delivery%20Label">Print A5/A6 Slip</a></div>`).join('') : '<p class="text-muted">No Delivery Notes linked.</p>'; let inv_html = ''; if (sales_invoices.length > 0) { inv_html = sales_invoices.map(inv => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;"><div><strong>${esc(inv.name)}</strong> | Date: ${esc(inv.posting_date || '-')} | Total: ${fmt(inv.grand_total)} | Status: <strong>${esc(inv.status || '-')}</strong> | Outstanding: ${fmt(inv.outstanding_amount)}</div><div style="display:flex;gap:6px;"><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-invoice/${encodeURIComponent(inv.name)}">Open Invoice</a><a class="btn btn-xs btn-primary" target="_blank" href="/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(inv.name)}&trigger_print=1">Print Invoice</a></div></div>`).join(''); } else if (delivery_notes.length > 0) { inv_html = `<button type="button" class="btn btn-sm btn-primary so-create-inv-btn" data-dn="${esc(delivery_notes[0].name)}">Create &amp; Print Sales Invoice</button>`; } else { inv_html = '<p class="text-muted">No Sales Invoices or Delivery Notes yet.</p>'; } const html = `<div style="font-size:13px;"><div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:14px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;"><div><strong style="font-size:15px;">${esc(so.customer_name || so.customer)}</strong></div><a class="btn btn-xs btn-default" target="_blank" href="/desk/sales-order/${encodeURIComponent(so.name)}">Open in ERPNext</a></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;"><div><span class="text-muted">Order Date:</span> <strong>${esc(so.transaction_date || '-')}</strong></div><div><span class="text-muted">Delivery Date:</span> <strong>${esc(so.delivery_date || '-')}</strong></div><div><span class="text-muted">ERPNext Status:</span> <strong>${esc(so.status || '-')}</strong></div><div><span class="text-muted">Fulfillment:</span> <strong>${esc(so.fulfillment_status || '-')}</strong></div><div><span class="text-muted">% Picked:</span> <strong>${Math.round(so.per_picked || 0)}%</strong></div><div><span class="text-muted">% Delivered:</span> <strong>${Math.round(so.per_delivered || 0)}%</strong></div><div><span class="text-muted">% Billed:</span> <strong>${Math.round(so.per_billed || 0)}%</strong></div><div><span class="text-muted">Grand Total:</span> <strong>${fmt(so.grand_total)}</strong></div></div></div><h5 style="font-weight:700;margin:12px 0 6px;">Items</h5><div style="overflow-x:auto;margin-bottom:14px;"><table class="table table-bordered table-condensed" style="margin-bottom:0;"><thead><tr><th>Item Code</th><th>Item Name</th><th>SKU/Barcode</th><th>Qty</th><th>Picked</th><th>Delivered</th><th>Warehouse</th><th>Amount</th></tr></thead><tbody>${items_html || '<tr><td colspan="8" class="text-center text-muted">No items</td></tr>'}</tbody></table></div><h5 style="font-weight:700;margin:12px 0 6px;">Pick Lists</h5><div style="margin-bottom:14px;">${pl_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Delivery Notes</h5><div style="margin-bottom:14px;">${dn_html}</div><h5 style="font-weight:700;margin:12px 0 6px;">Sales Invoices (Billing)</h5><div>${inv_html}</div></div>`; const d = new frappe.ui.Dialog({ title: `Sales Order: ${sales_order}`, size: 'large', fields: [{ fieldtype: 'HTML', fieldname: 'so_html' }] }); d.fields_dict.so_html.$wrapper.html(html); d.fields_dict.so_html.$wrapper.find('.so-create-inv-btn').on('click', (ev) => { const dn_name = $(ev.currentTarget).attr('data-dn'); frappe.call({ method: 'warehouse_barcode.warehouse_barcode.api.create_and_get_invoice', args: { delivery_note_name: dn_name }, freeze: true, callback: (res) => { if (res.message) { window.open(`/printview?doctype=Sales%20Invoice&name=${encodeURIComponent(res.message)}&trigger_print=1`); d.hide(); this.show_sales_order_modal(sales_order); } } }); }); d.show(); } }); } render_bin_labels(body) {
     const render_list = (whs) => {
       const rows = (whs || []).map(wh => `
         <tr>
