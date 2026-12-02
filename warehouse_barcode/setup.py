@@ -21,7 +21,12 @@ def setup_custom_fields():
                 "insert_after": "status",
                 "allow_on_submit": 1,
                 "in_standard_filter": 1,
-            }
+            },
+            {"fieldname": "custom_ready_at", "label": "Ready At", "fieldtype": "Datetime", "read_only": 1, "allow_on_submit": 1},
+            {"fieldname": "custom_picking_at", "label": "Picking At", "fieldtype": "Datetime", "read_only": 1, "allow_on_submit": 1},
+            {"fieldname": "custom_packed_at", "label": "Packed At", "fieldtype": "Datetime", "read_only": 1, "allow_on_submit": 1},
+            {"fieldname": "custom_dispatched_at", "label": "Dispatched At", "fieldtype": "Datetime", "read_only": 1, "allow_on_submit": 1},
+            {"fieldname": "custom_delivered_at", "label": "Delivered At", "fieldtype": "Datetime", "read_only": 1, "allow_on_submit": 1},
         ],
         "Warehouse": [
             {
@@ -29,7 +34,8 @@ def setup_custom_fields():
                 "label": "Zone",
                 "fieldtype": "Data",
                 "insert_after": "warehouse_name",
-            }
+            },
+            {"fieldname": "custom_zone_order", "label": "Zone Walk Sequence", "fieldtype": "Int", "default": "10", "insert_after": "custom_zone"},
         ],
         "Pick List Item": [
             {
@@ -95,6 +101,10 @@ def setup_custom_fields():
             "insert_after": "custom_courier_name",
             "allow_on_submit": 1,
         },
+            {"fieldname": "custom_box_count", "label": "Total Boxes", "fieldtype": "Int", "default": "1", "allow_on_submit": 1},
+            {"fieldname": "custom_total_weight", "label": "Total Weight (kg)", "fieldtype": "Float", "allow_on_submit": 1},
+            {"fieldname": "custom_cod_collected", "label": "COD Collected", "fieldtype": "Check", "allow_on_submit": 1},
+            {"fieldname": "custom_return_condition", "label": "Return Condition", "fieldtype": "Select", "options": "Good - Restock\nRefurbish\nDamaged - Scrap", "allow_on_submit": 1},
         ], 
         "Purchase Receipt": [{
             "fieldname": "custom_handled_by",
@@ -296,6 +306,7 @@ def setup_print_formats():
         <div><strong>Driver:</strong> {{ doc.custom_delivery_man or "-" }}</div
         {% if doc.custom_courier_name or doc.custom_awb_no %}<div><strong>Courier:</strong> {{ doc.custom_courier_name or "-" }} | <strong>AWB:</strong> {{ doc.custom_awb_no or "-" }}</div>{% endif %}>
         <div><strong>Packed / Handled By:</strong> {{ staff_name or "-" }}</div>
+        <div>Boxes: {{ doc.custom_box_count or 1 }}{% if doc.custom_total_weight %} | Weight: {{ doc.custom_total_weight }} kg{% endif %}{% if doc.custom_cod_collected %} | <b>COD COLLECTED</b>{% endif %}</div>
     </div>
 <script>(function(){var code="{{ (doc.custom_tracking_id or doc.name) | e }}";var svg=document.getElementById("dn-header-barcode");if(!svg||!code)return;if(typeof JsBarcode==="function"){try{JsBarcode(svg,code,{format:"CODE128",height:50,width:2,displayValue:false,margin:0});return;}catch(e){}}var P=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];var codes=[104],sum=104;for(var i=0;i<code.length;i++){var v=code.charCodeAt(i)-32;if(v<0||v>95)v=0;codes.push(v);sum+=v*(i+1);}codes.push(sum%103);codes.push(106);var bits=codes.map(function(c){return P[c];}).join("");var w=2,h=50,x=0,rects=[];for(var j=0;j<bits.length;j++){if(bits[j]==="1")rects.push('<rect x="'+(x*w)+'" y="0" width="'+w+'" height="'+h+'" fill="#000"/>');x++;}svg.setAttribute("viewBox","0 0 "+(bits.length*w)+" "+h);svg.setAttribute("width",Math.min(260,bits.length*w));svg.setAttribute("height",h);svg.innerHTML=rects.join("");})();</script></d</div>"""
     grn_slip_html = """<style>
@@ -330,6 +341,7 @@ def setup_print_formats():
         <div><strong>Driver:</strong> {{ doc.custom_delivery_man or "-" }}</div>
         {% if doc.custom_courier_name or doc.custom_awb_no %}<div><strong>Courier:</strong> {{ doc.custom_courier_name or "-" }} | <strong>AWB:</strong> {{ doc.custom_awb_no or "-" }}</div>{% endif %}
         <div><strong>Packed / Handled By:</strong> {{ doc.custom_packed_by or doc.owner }}</div>
+        <div>Boxes: {{ doc.custom_box_count or 1 }}{% if doc.custom_total_weight %} | Weight: {{ doc.custom_total_weight }} kg{% endif %}{% if doc.custom_cod_collected %} | <b>COD COLLECTED</b>{% endif %}</div>
     </div>
 </div>
 <script>(function(){var code="{{ (doc.custom_tracking_id or doc.name) | e }}";var svg=document.getElementById("dl46-svg");if(!svg||!code)return;var P=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];var codes=[104],sum=104;for(var i=0;i<code.length;i++){var v=code.charCodeAt(i)-32;if(v<0||v>95)v=0;codes.push(v);sum+=v*(i+1);}codes.push(sum%103);codes.push(106);var bits=codes.map(function(c){return P[c];}).join("");var w=2,h=55,x=0,rects=[];for(var j=0;j<bits.length;j++){if(bits[j]==="1")rects.push('<rect x="'+(x*w)+'" y="0" width="'+w+'" height="'+h+'" fill="#000"/>');x++;}svg.setAttribute("viewBox","0 0 "+(bits.length*w)+" "+h);svg.setAttribute("width",Math.min(280,bits.length*w));svg.setAttribute("height",h);svg.innerHTML=rects.join("");})();</script>"""
