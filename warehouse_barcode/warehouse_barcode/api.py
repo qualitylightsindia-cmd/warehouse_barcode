@@ -1236,21 +1236,21 @@ parent_warehouse = parent_warehouse or frappe.db.get_value("Warehouse", {"compan
 created = 0
 updated = 0
 for raw_line in (bins_text or "").splitlines():
-line = raw_line.strip()
-if not line:
-continue
-parts = [p.strip() for p in (line.split("\t", 1) if "\t" in line else line.split(",", 1))]
-bin_id = parts[0] if parts else ""
-if not bin_id or bin_id.lower() in ("bin id", "bin_id"):
-continue
-seq = cint((parts[1] if len(parts) > 1 else "") or 10)
-zone = bin_id.split("-")[0].strip() if "-" in bin_id else "ZZZ"
-wh_name = frappe.db.get_value("Warehouse", {"warehouse_name": bin_id, "company": company}, "name")
-if wh_name:
-frappe.db.set_value("Warehouse", wh_name, {"custom_zone": zone, "custom_zone_order": seq})
-updated += 1
-else:
-frappe.get_doc({"doctype": "Warehouse", "warehouse_name": bin_id, "parent_warehouse": parent_warehouse, "company": company, "is_group": 0, "custom_zone": zone, "custom_zone_order": seq}).insert(ignore_permissions=True)
-created += 1
+	line = raw_line.strip()
+	if not line:
+		continue
+	parts = [p.strip() for p in (line.split("\t", 1) if "\t" in line else line.split(",", 1))]
+	bin_id = parts[0] if parts else ""
+	if not bin_id or bin_id.lower() in ("bin id", "bin_id"):
+		continue
+	seq = cint((parts[1] if len(parts) > 1 else "") or 10)
+	zone = bin_id.split("-")[0].strip() if "-" in bin_id else "ZZZ"
+	wh_name = frappe.db.get_value("Warehouse", {"warehouse_name": bin_id, "company": company}, "name")
+	if wh_name:
+		frappe.db.set_value("Warehouse", wh_name, {"custom_zone": zone, "custom_zone_order": seq})
+		updated += 1
+	else:
+		frappe.get_doc({"doctype": "Warehouse", "warehouse_name": bin_id, "parent_warehouse": parent_warehouse, "company": company, "is_group": 0, "custom_zone": zone, "custom_zone_order": seq}).insert(ignore_permissions=True)
+		created += 1
 return {"created": created, "updated": updated, "total": created + updated}
 
