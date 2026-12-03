@@ -1252,5 +1252,5 @@ for raw_line in (bins_text or "").splitlines():
 	else:
 		frappe.get_doc({"doctype": "Warehouse", "warehouse_name": bin_id, "parent_warehouse": parent_warehouse, "company": company, "is_group": 0, "custom_zone": zone, "custom_zone_order": seq}).insert(ignore_permissions=True)
 		created += 1
-return {"created": created, "updated": updated, "total": created + updated}
+	return {"created": created, "updated": updated, "total": created + updated}
 
