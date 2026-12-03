@@ -10,7 +10,7 @@ from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as dn_make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 
-DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False, "enable_sound": True, "enable_handheld_mode": False, "enable_short_pick": True, "enable_batch_serial": True, "enable_box_weight": True, "enable_manager_approval_queue": True, "enable_credit_note_button": True, "enable_sla_tracking": True, "enable_low_stock_alerts": True, "enable_cod_tracking": True, "assigned_warehouses": ""}
+DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False, "enable_sound": True, "enable_handheld_mode": False, "enable_short_pick": True, "enable_batch_serial": True, "enable_box_weight": True, "enable_manager_approval_queue": True, "enable_credit_note_button": True, "enable_sla_tracking": True, "enable_low_stock_alerts": True, "enable_cod_tracking": True, "assigned_warehouses": "", "enable_high_contrast": False, "enable_duplicate_scan_guard": True, "enable_bin_scan_verify": False, "over_receipt_tolerance_pct": 0, "hide_costs_for_staff": False}
 
 def _get_merged_settings():
 	raw = frappe.db.get_default("warehouse_barcode_settings")
@@ -634,7 +634,7 @@ def get_pending_purchase_orders(search=""):
 
 
 @frappe.whitelist()
-def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse=""):
+def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse="", supplier_invoice_no="", supplier_invoice_date="", hold_for_qc=0):
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_receipt
 
 	items = json.loads(items_json) if isinstance(items_json, str) else items_json
@@ -648,6 +648,7 @@ def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse=""):
 			qty_by_item[row["item_code"]] = qty_by_item.get(row["item_code"], 0) + qty
 
 	pr = make_purchase_receipt(po_name)
+	tol = flt(_get_merged_settings().get("over_receipt_tolerance_pct") or 0)
 	for d in pr.items:
 		pending_qty = flt(d.qty)
 		if d.purchase_order_item in qty_by_detail:
@@ -657,7 +658,7 @@ def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse=""):
 		else:
 			scanned_qty = 0
 
-		if scanned_qty > pending_qty:
+		if scanned_qty > pending_qty * (1 + tol / 100):
 			frappe.throw(
 				_("Scanned quantity ({0}) exceeds pending quantity ({1}) for item {2}.").format(
 					scanned_qty, pending_qty, d.item_code
@@ -674,9 +675,14 @@ def create_purchase_receipt_from_scan(po_name, items_json, target_warehouse=""):
 		frappe.throw(_("Total received quantity must be greater than 0."))
 
 	pr.custom_handled_by = frappe.utils.get_fullname(frappe.session.user)
-	pr.insert()
-	pr.submit()
-	return {"purchase_receipt": pr.name, "handled_by": pr.custom_handled_by}
+	if supplier_invoice_no:
+		pr.supplier_delivery_note = supplier_invoice_no
+		pr.insert()
+	if int(hold_for_qc or 0):
+		pr.add_comment("Comment", "QC Hold")
+	else:
+		pr.submit()
+	return {"purchase_receipt": pr.name, "docstatus": pr.docstatus, "handled_by": pr.custom_handled_by}
 
 
 @frappe.whitelist()
@@ -1254,3 +1260,96 @@ def bulk_import_bins(bins_text, parent_warehouse="", company=""):
 			created += 1
 	return {"created": created, "updated": updated, "total": created + updated}
 
+@frappe.whitelist()
+def link_barcode_to_item(item_code, barcode):
+	barcode = (barcode or "").strip()
+	if not barcode:
+		frappe.throw(_("Barcode is required"))
+	if not frappe.db.exists("Item", item_code):
+		frappe.throw(_("Item {0} does not exist").format(item_code))
+	existing = frappe.db.get_value("Item Barcode", {"barcode": barcode}, "parent")
+		if existing:
+		frappe.throw(_("Barcode {0} is already linked to Item {1}").format(barcode, existing))
+	item = frappe.get_doc("Item", item_code)
+	item.append("barcodes", {"barcode": barcode})
+	item.save(ignore_permissions=True)
+	return {"item_code": item_code, "barcode": barcode}
+@frappe.whitelist()
+def cancel_dispatch(delivery_note_name, reason=""):
+	dn = frappe.get_doc("Delivery Note", delivery_note_name)
+	if dn.docstatus != 1:
+		frappe.throw(_("Delivery Note {0} is not submitted").format(delivery_note_name))
+	dn.add_comment("Comment", f"Dispatch Cancelled: {reason}")
+	so_names = {d.against_sales_order for d in dn.items if d.against_sales_order}
+	dn.cancel()
+	for so_name in so_names:
+		frappe.db.set_value("Sales Order", so_name, "custom_fulfillment_status", "Ready to Deliver")
+	return {"cancelled": dn.name}
+
+@frappe.whitelist()
+def create_stock_adjustment(warehouse, item_code, adj_type, qty, reason="Count Correction"):
+	qty = flt(qty)
+	if qty <= 0:
+		frappe.throw(_("Quantity must be greater than zero"))
+	se_type = "Material Receipt" if adj_type == "Increase" else "Material Issue"
+	item_row = {"item_code": item_code, "qty": qty}
+	if se_type == "Material Receipt":
+		item_row["t_warehouse"] = warehouse
+	else:
+		item_row["s_warehouse"] = warehouse
+	se = frappe.get_doc({
+		"doctype": "Stock Entry",
+		"stock_entry_type": se_type,
+		"remarks": f"{adj_type}: {reason}",
+		"custom_handled_by": frappe.utils.get_fullname(frappe.session.user),
+		"items": [item_row]
+	})
+	se.insert()
+	se.submit()
+	return {"stock_entry": se.name}
+
+@frappe.whitelist()
+def reverse_stock_entry(stock_entry_name, reason=""):
+	se = frappe.get_doc("Stock Entry", stock_entry_name)
+	if se.docstatus != 1:
+		frappe.throw(_("Stock Entry {0} is not submitted").format(stock_entry_name))
+	se.add_comment("Comment", f"Reversed: {reason}")
+	se.cancel()
+	return {"reversed": se.name}
+
+@frappe.whitelist()
+def get_stock_aging_summary(warehouse=""):
+	conditions = "b.actual_qty > 0"
+	params = {}
+	if warehouse:
+		conditions += " AND b.warehouse = %(warehouse)s"
+		params["warehouse"] = warehouse
+	rows = frappe.db.sql(f"""
+		SELECT b.item_code, b.warehouse, b.actual_qty, i.item_name, i.stock_uom,
+			MAX(sle.posting_date) AS last_posting_date,
+			COALESCE(SUM(CASE WHEN sle.actual_qty < 0 AND sle.posting_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY) THEN ABS(sle.actual_qty) ELSE 0 END), 0) AS issued_30d
+		FROM `tabBin` b
+		INNER JOIN `tabItem` i ON i.name = b.item_code
+		LEFT JOIN `tabStock Ledger Entry` sle ON sle.item_code = b.item_code AND sle.warehouse = b.warehouse AND sle.is_cancelled = 0
+		WHERE {conditions}
+		GROUP BY b.item_code, b.warehouse
+		ORDER BY last_posting_date ASC
+	""", params, as_dict=True)
+	today = frappe.utils.getdate(frappe.utils.today())
+	for r in rows:
+		last_date = frappe.utils.getdate(r.get("last_posting_date")) if r.get("last_posting_date") else today
+		age_days = max(0, (today - last_date).days)
+		r["age_days"] = age_days
+		r["age_bucket"] = "0-30d" if age_days <= 30 else ("31-90d" if age_days <= 90 else "90d+")
+		issued = flt(r.get("issued_30d") or 0)
+		r["issued_30d"] = issued
+		r["movement_class"] = "A" if issued >= 50 else ("B" if issued >= 10 else "C")
+	return rows
+
+@frappe.whitelist()
+def get_notification_center():
+	return {
+		"low_stock": get_low_stock_alerts()[:15],
+		"pending_approvals": get_draft_reconciliations()[:15],
+		"pending_pos": get_pending_purchase_orders()[:15]
+}
