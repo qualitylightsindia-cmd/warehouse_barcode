@@ -1268,7 +1268,7 @@ def link_barcode_to_item(item_code, barcode):
 	if not frappe.db.exists("Item", item_code):
 		frappe.throw(_("Item {0} does not exist").format(item_code))
 	existing = frappe.db.get_value("Item Barcode", {"barcode": barcode}, "parent")
-		if existing:
+	if existing:
 		frappe.throw(_("Barcode {0} is already linked to Item {1}").format(barcode, existing))
 	item = frappe.get_doc("Item", item_code)
 	item.append("barcodes", {"barcode": barcode})
