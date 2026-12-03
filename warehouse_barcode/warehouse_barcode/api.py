@@ -1353,3 +1353,28 @@ def get_notification_center():
 		"pending_approvals": get_draft_reconciliations()[:15],
 		"pending_pos": get_pending_purchase_orders()[:15]
 }
+@frappe.whitelist()
+def get_dashboard_orders(status_filter="All", search=""):
+	filters = {"docstatus": 1, "status": ["not in", ["Closed", "Cancelled"]]}
+	status_map = {
+		"Pending": ["in", ["Pending", "", None]],
+		"To Be Picked": "Ready to Deliver",
+		"To Be Packed": "Picking",
+		"To Be Dispatched": "Packed",
+		"To Be Delivered": "Dispatched",
+		"Delivered": "Delivered",
+	}
+	if status_filter in status_map:
+		filters["custom_fulfillment_status"] = status_map[status_filter]
+	or_filters = None
+	if search:
+		or_filters = {"name": ["like", f"%{search}%"], "customer_name": ["like", f"%{search}%"]}
+	return frappe.get_all(
+		"Sales Order",
+		filters=filters,
+		or_filters=or_filters,
+		fields=["name", "customer_name", "transaction_date", "delivery_date", "total_qty", "grand_total", "custom_fulfillment_status", "status"],
+		order_by="modified desc",
+		limit_page_length=50,
+	)
+	
