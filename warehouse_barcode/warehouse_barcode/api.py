@@ -1230,7 +1230,7 @@ def get_label_printing_items(search=""):
 	return frappe.db.sql(f"SELECT i.item_code, i.item_name, i.stock_uom, i.image, (SELECT ib.barcode FROM `tabItem Barcode` ib WHERE ib.parent = i.name ORDER BY ib.idx ASC LIMIT 1) AS barcode FROM `tabItem` i WHERE i.disabled = 0 AND i.is_stock_item = 1 {search_cond} ORDER BY i.item_name ASC LIMIT 50", params, as_dict=True)
 @frappe.whitelist()
 def bulk_import_bins(bins_text, parent_warehouse="", company=""):
-		company = company or frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
+	company = company or frappe.defaults.get_user_default("Company") or frappe.db.get_single_value("Global Defaults", "default_company")
 	abbr = frappe.db.get_value("Company", company, "abbr")
 	parent_warehouse = parent_warehouse or frappe.db.get_value("Warehouse", {"company": company, "is_group": 1, "parent_warehouse": ["in", ["", None]]}, "name") or frappe.db.get_value("Warehouse", {"company": company, "is_group": 1}, "name")
 	created = 0
