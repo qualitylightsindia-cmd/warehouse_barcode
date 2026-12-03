@@ -10,7 +10,7 @@ from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as dn_make_sales_invoice
 from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_return
 
-DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False, "enable_sound": True, "enable_handheld_mode": False, "enable_short_pick": True, "enable_batch_serial": True, "enable_box_weight": True, "enable_manager_approval_queue": True, "enable_credit_note_button": True, "enable_sla_tracking": True, "enable_low_stock_alerts": True, "enable_cod_tracking": True, "assigned_warehouses": "", "enable_high_contrast": False, "enable_duplicate_scan_guard": True, "enable_bin_scan_verify": False, "over_receipt_tolerance_pct": 0, "hide_costs_for_staff": False}
+DEFAULT_SETTINGS = {"enable_dispatch": True, "enable_receipt": True, "enable_adjustment": True, "enable_returns": True, "enable_qty_multiplier": True, "enable_auto_advance": True, "enable_undo_scan": True, "enable_blind_count_default": False, "enable_manager_only_adjustments": False, "enable_courier_awb": True, "enable_whatsapp_share": True, "enable_staff_leaderboard": True, "default_print_size": "A5/A6", "enable_compact_mode": False, "enable_sound": True, "enable_handheld_mode": False, "enable_short_pick": True, "enable_batch_serial": True, "enable_box_weight": True, "enable_manager_approval_queue": True, "enable_credit_note_button": True, "enable_sla_tracking": True, "enable_low_stock_alerts": True, "enable_cod_tracking": True, "assigned_warehouses": "", "enable_high_contrast": False, "enable_duplicate_scan_guard": True, "enable_bin_scan_verify": False, "over_receipt_tolerance_pct": 0, "hide_costs_for_staff": False, "default_receiving_warehouse": "", "lock_receiving_warehouse": True}
 
 def _get_merged_settings():
 	raw = frappe.db.get_default("warehouse_barcode_settings")
@@ -504,29 +504,34 @@ def create_and_get_invoice(delivery_note_name):
 
 
 @frappe.whitelist()
-def get_insights_summary(date_range="today"):
+def get_insights_summary(date_range="today", from_date="", to_date=""):
 	today = getdate(nowdate())
 	if date_range == "today":
-		start_date = today
+		start_date, end_date = today, today
+	elif date_range == "yesterday":
+		start_date, end_date = add_days(today, -1), add_days(today, -1)	
 	elif date_range == "week":
-		start_date = add_days(today, -7)
+		start_date, end_date = add_days(today, -7), today
 	elif date_range == "month":
-		start_date = add_days(today, -30)
+		start_date, end_date = add_days(today, -30), today
+	elif date_range == "custom" and from_date and to_date:
+		start_date, end_date = getdate(from_date), getdate(to_date)
 	else:
-		start_date = add_days(today, -365)
-
-	to_pick = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Ready to Deliver"})
-	picking = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Picking"})
-	packed = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Packed"})
-	dispatched = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Dispatched"})
-	delivered = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Delivered"})
+		start_date, end_date = add_days(today, -3650), today
+	so_date_filter = {"transaction_date": ["between", [start_date, end_date]]} if date_range != "all" else {}
+	
+	to_pick = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Ready to Deliver"}, **so_date_filter)
+	picking = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Picking", **so_date_filter})
+	packed = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Packed", **so_date_filter})
+	dispatched = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Dispatched"}, **so_date_filter)
+	delivered = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Delivered", **so_date_filter})
 	completed_picklists = frappe.db.count("Pick List", {"docstatus": 1})
 
 	recent_dispatches = frappe.get_all(
 		"Delivery Note",
 		filters={
 			"docstatus": 1,
-			"posting_date": [">=", start_date],
+			"posting_date": ["between", [start_date, end_date]],
 			"custom_pick_list": ["is", "set"],
 		},
 		fields=["name", "customer_name", "posting_date", "custom_tracking_id", "custom_delivery_mode", "custom_delivery_man", "custom_packed_by", "grand_total", "total_qty"],
@@ -1377,4 +1382,9 @@ def get_dashboard_orders(status_filter="All", search=""):
 		order_by="modified desc",
 		limit_page_length=50,
 	)
+	
+@frappe.whitelist()
+def get_stock_reconciliation_details(sr_name):
+	sr = frappe.get_doc("Stock Reconciliation", sr_name)
+	return {"name": sr.name, "posting_date": str(sr.posting_date), "posting_time": str(sr.posting_time), "set_warehouse": sr.set_warehouse or "", "owner": sr.owner, "custom_handled_by": sr.get("custom_handled_by") or sr.owner, "docstatus": sr.docstatus, "items": [{"item_code": r.item_code, "item_name": r.item_name or frappe.db.get_value("Item", r.item_code, "item_name"), "warehouse": r.warehouse, "current_qty": flt(r.current_qty), "qty": flt(r.qty), "quantity_difference": flt(r.qty) - flt(r.current_qty), "valuation_rate": flt(r.valuation_rate), "amount_difference": flt(r.amount_difference)} for r in sr.items]}
 	
