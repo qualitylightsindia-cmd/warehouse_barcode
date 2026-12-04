@@ -1364,7 +1364,7 @@ def get_notification_center():
 		"pending_pos": get_pending_purchase_orders()[:15]
 }
 @frappe.whitelist()
-def get_dashboard_orders(status_filter="All", search=""):
+def get_dashboard_orders(status_filter="All", search="", page=1, page_size=10):
 	filters = {"docstatus": 1, "status": ["not in", ["Closed", "Cancelled"]]}
 	status_map = {
 		"Pending": ["in", ["Pending", "", None]],
@@ -1379,15 +1379,22 @@ def get_dashboard_orders(status_filter="All", search=""):
 	or_filters = None
 	if search:
 		or_filters = {"name": ["like", f"%{search}%"], "customer_name": ["like", f"%{search}%"]}
-	return frappe.get_all(
+	page = max(1, cint(page or 1))
+	page_size = min(100, max(1, cint(page_size or 10)))
+	start = (page - 1) * page_size
+	if search:
+		total = len(frappe.get_all("Sales Order", filters=filters, or_filters=or_filters, pluck="name"))
+	else:
+		total = frappe.db.count("Sales Order", filters=filters)
+		orders = frappe.get_all(
 		"Sales Order",
 		filters=filters,
 		or_filters=or_filters,
 		fields=["name", "customer_name", "transaction_date", "delivery_date", "total_qty", "grand_total", "custom_fulfillment_status", "status"],
 		order_by="modified desc",
-		limit_page_length=50,
+		start=start, page_length=page_size,
 	)
-	
+	return {"orders": orders, "total": total, "page": page, "page_size": page_size}
 @frappe.whitelist()
 def get_stock_reconciliation_details(sr_name):
 	sr = frappe.get_doc("Stock Reconciliation", sr_name)
