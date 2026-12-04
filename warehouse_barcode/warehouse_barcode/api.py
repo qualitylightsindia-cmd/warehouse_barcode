@@ -216,6 +216,7 @@ def get_pick_lists_by_status(status="active", search=""):
 					"delivery_note": None,
 				}
 			it["zone"] = it.get("custom_zone") or "ZZZ"
+			it["image"] = frappe.db.get_value("Item", it.item_code, "image") or ""
 			orders_map[so]["items"].append(it)
 
 		for so, odata in orders_map.items():
@@ -342,6 +343,7 @@ def get_pick_list_pack_state(pick_list_name):
 
 		orders_map[so]["items"].append({
 			"item_code": loc.item_code,
+			"image": frappe.db.get_value("Item", loc.item_code, "image") or "",
 			"item_name": loc.item_name,
 			"warehouse": loc.warehouse,
 			"required_qty": flt(loc.qty),
@@ -633,6 +635,7 @@ def get_pending_purchase_orders(search=""):
 		)
 		for item in po_items:
 			item["pending_qty"] = max(0, flt(item.qty) - flt(item.received_qty))
+			item["image"] = frappe.db.get_value("Item", item.item_code, "image") or ""
 		po["items"] = po_items
 
 	return pos
@@ -927,6 +930,7 @@ def get_sales_order_details(sales_order):
 			"sku": sku,
 			"qty": flt(row.qty),
 			"picked_qty": flt(row.picked_qty),
+			"image": frappe.db.get_value("Item", row.item_code, "image") or "",
 			"delivered_qty": flt(row.delivered_qty),
 			"uom": row.uom,
 			"warehouse": row.warehouse,
@@ -1052,6 +1056,7 @@ def get_returnable_delivery_note(code):
 			"qty": flt(item.qty),
 			"returned_qty": already_returned,
 			"returnable_qty": returnable_qty,
+			"image": frappe.db.get_value("Item", item.item_code, "image") or "",
 			"uom": item.uom,
 			"warehouse": item.warehouse,
 			"rate": flt(item.rate),
