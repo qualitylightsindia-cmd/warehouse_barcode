@@ -520,10 +520,10 @@ def get_insights_summary(date_range="today", from_date="", to_date=""):
 		start_date, end_date = add_days(today, -3650), today
 	so_date_filter = {"transaction_date": ["between", [start_date, end_date]]} if date_range != "all" else {}
 	
-	to_pick = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Ready to Deliver"}, **so_date_filter)
+	to_pick = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Ready to Deliver", **so_date_filter})
 	picking = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Picking", **so_date_filter})
 	packed = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Packed", **so_date_filter})
-	dispatched = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Dispatched"}, **so_date_filter)
+	dispatched = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Dispatched", **so_date_filter})
 	delivered = frappe.db.count("Sales Order", {"docstatus": 1, "custom_fulfillment_status": "Delivered", **so_date_filter})
 	completed_picklists = frappe.db.count("Pick List", {"docstatus": 1})
 
