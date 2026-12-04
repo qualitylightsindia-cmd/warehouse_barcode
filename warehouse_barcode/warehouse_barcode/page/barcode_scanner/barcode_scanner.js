@@ -444,8 +444,8 @@ this.damage_items = [];
        ========================================================================= */
     render_picklist_section() {
         if (this.pl_tab === 'create_picklist') this.render_create_picklist();
-        else if (this.pl_tab === 'active_picklists') this.('active');
-        else this.('completed');
+        else if (this.pl_tab === 'active_picklists') this.render_picklist_table('active');
+        else this.render_picklist_table('completed');
     }
 
     render_create_picklist() {
