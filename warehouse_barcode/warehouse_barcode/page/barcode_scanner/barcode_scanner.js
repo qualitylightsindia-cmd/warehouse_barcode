@@ -363,7 +363,7 @@ this.damage_items = [];
                             <button type="button" class="fr-mode-pill" data-mode="returns">↩️ Returns</button>
             </div>
                     </div>
-          <div class="fr-wms-body"><aside class="fr-sidebar" id="fr-sidebar"></aside><main class="fr-main-workspace"><div id="fr-dashboard-view"></div><div id="fr-scan-view" style="display:none;"></div><div id="fr-moves-view" style="display:none;">
+          <div class="fr-wms-body"><aside class="fr-sidebar" id="fr-sidebar"></aside><main class="fr-main-workspace"><div id="fr-dashboard-view"></div><div id="fr-scan-view" style="display:none;"></div><div id="fr-stock-view" style="display:none;"></div><div id="fr-more-view" style="display:none;"></div><div id="fr-moves-view" style="display:none;">
           <div id="fr-dispatch-view" style="display:none;">
                     <!-- 1. TOP HORIZONTAL PICK LIST MENU -->
                     <div id="fr-pick-workspace"><div class="fr-pick-header"><h2 style="margin:0;font-weight:800;">Pick</h2><div style="display:flex;align-items:center;gap:8px;"><input type="text" id="so-lookup-input" class="fr-input" placeholder="SAL-ORD-..." style="width:170px;padding:6px 10px;font-size:12.5px;" /><button type="button" id="so-lookup-btn" class="fr-btn fr-btn-ghost" style="padding:6px 12px;font-size:12.5px;">View SO</button><button type="button" id="btn-header-create-pl" class="fr-btn fr-btn-primary">+ Create Pick List</button></div></div>
@@ -389,7 +389,7 @@ this.damage_items = [];
           </div>
           <div id="fr-receipt-view" style="display:none;"></div>
           <div id="fr-adjustment-view" style="display:none;"></div>
-                    <div id="fr-returns-view" style="display:none;"></div><div id="fr-replenish-view" style="display:none;"></div></div></div></div><div id="fr-stock-view" style="display:none;"></div><div id="fr-more-view" style="display:none;"></div></main></div><nav class="fr-bottom-nav"><button type="button" class="fr-nav-item active" data-nav="dashboard"><span>🏠</span><span>Dashboard</span></button><button type="button" class="fr-nav-item" data-nav="scan"><span>📷</span><span>Scan</span></button><button type="button" class="fr-nav-item" data-nav="moves"><span>🚚</span><span>Moves</span></button><button type="button" class="fr-nav-item" data-nav="stock"><span>📦</span><span>Stock</span></button><button type="button" class="fr-nav-item" data-nav="more"><span>⚙️</span><span>More</span></button></nav>
+                    <div id="fr-returns-view" style="display:none;"></div><div id="fr-replenish-view" style="display:none;"></div></div></div></div></main></div><nav class="fr-bottom-nav"><button type="button" class="fr-nav-item active" data-nav="dashboard"><span>🏠</span><span>Dashboard</span></button><button type="button" class="fr-nav-item" data-nav="scan"><span>📷</span><span>Scan</span></button><button type="button" class="fr-nav-item" data-nav="moves"><span>🚚</span><span>Moves</span></button><button type="button" class="fr-nav-item" data-nav="stock"><span>📦</span><span>Stock</span></button><button type="button" class="fr-nav-item" data-nav="more"><span>⚙️</span><span>More</span></button></nav>
                 </div>
             </div>
         `);
@@ -1182,7 +1182,7 @@ this.damage_items = [];
             primary_action_label: 'Save Settings',
             primary_action: (values) => {
                 const payload = {
-                    enable_dispatch: !!values.enable_dispatch,
+                    default_receiving_warehouse: values.default_receiving_warehouse || '', lock_receiving_warehouse: !!values.lock_receiving_warehouse, enable_dispatch: !!values.enable_dispatch,
                     enable_receipt: !!values.enable_receipt,
                     enable_adjustment: !!values.enable_adjustment,
                     enable_returns: !!values.enable_returns,
